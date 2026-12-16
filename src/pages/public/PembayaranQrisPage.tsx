@@ -1,10 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import { Clock } from 'lucide-react';
 import { BookingStepper } from '../../components/common/BookingStepper';
 import { SlotSummaryCard } from '../../components/public/SlotSummaryCard';
-import { cancelQrisPayment, confirmQrisPayment } from '../../services/publicApi';
+import { cancelQrisPayment, fetchPaymentStatus } from '../../services/publicApi';
 import type {
   PembayaranQris,
   PemesananSuccess,
@@ -21,9 +21,22 @@ interface PembayaranQrisPageProps {
 
 const PAYMENT_STEPS = [
   'Buka e-wallet atau m-banking yang mendukung QRIS.',
-  'Pilih menu scan QR, lalu pindai kotak QRIS di atas.',
+  'Pilih menu scan QR, lalu pindai kode QRIS di samping.',
   'Periksa nominal pembayaran dan selesaikan transaksi sebelum batas waktu habis.',
 ];
+
+const POLL_INTERVAL_MS = 2500;
+
+function computeInitialSecondsLeft(payment: PembayaranQris | null): number {
+  if (!payment) return 600;
+  if (typeof payment.remaining_seconds === 'number') {
+    return Math.max(0, payment.remaining_seconds);
+  }
+  const diff = Math.ceil(
+    (new Date(payment.kedaluwarsa_pada).getTime() - Date.now()) / 1000,
+  );
+  return Math.max(0, diff);
+}
 
 export const PembayaranQrisPage: React.FC<PembayaranQrisPageProps> = ({
   selectedSlot,
@@ -32,56 +45,130 @@ export const PembayaranQrisPage: React.FC<PembayaranQrisPageProps> = ({
   onPaymentCleared,
 }) => {
   const navigate = useNavigate();
-  const [secondsLeft, setSecondsLeft] = useState<number>(() => {
-    if (!payment) return 600;
-    const diff = Math.floor(
-      (new Date(payment.kedaluwarsa_pada).getTime() - Date.now()) / 1000,
-    );
-    return Math.max(0, diff);
-  });
+  const [secondsLeft, setSecondsLeft] = useState<number>(() =>
+    computeInitialSecondsLeft(payment),
+  );
+  const [paymentStatus, setPaymentStatus] = useState<
+    'pending' | 'paid' | 'expired' | 'failed' | 'dibatalkan'
+  >(payment?.status ?? 'pending');
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState('');
   const [accordionOpen, setAccordionOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
 
+  const hasCompletedRef = useRef(false);
+  const deadlineMsRef = useRef<number>(
+    Date.now() + computeInitialSecondsLeft(payment) * 1000,
+  );
+
+  // Sinkronkan ulang state saat transaksi baru dibuat
   useEffect(() => {
     if (!payment) return;
-    const interval = setInterval(() => {
-      const diff = Math.floor(
-        (new Date(payment.kedaluwarsa_pada).getTime() - Date.now()) / 1000,
-      );
-      setSecondsLeft(Math.max(0, diff));
+    hasCompletedRef.current = false;
+    setLoadFailed(false);
+    setPaymentStatus(payment.status ?? 'pending');
+    const initialSecs = computeInitialSecondsLeft(payment);
+    deadlineMsRef.current = Date.now() + initialSecs * 1000;
+    setSecondsLeft(initialSecs);
+  }, [payment?.order_id]);
+
+  const checkStatusFromBackend = useCallback(async () => {
+    if (!payment || hasCompletedRef.current) return;
+    try {
+      const result = await fetchPaymentStatus(payment.order_id);
+      if (hasCompletedRef.current) return;
+
+      if (result.status === 'paid' && result.pemesanan) {
+        hasCompletedRef.current = true;
+        setPaymentStatus('paid');
+        onPaymentSuccess(result.pemesanan);
+        navigate('/pembayaran/berhasil', { replace: true });
+        return;
+      }
+
+      if (
+        result.status === 'expired' ||
+        result.status === 'failed' ||
+        result.status === 'dibatalkan'
+      ) {
+        setSecondsLeft(0);
+        setPaymentStatus(result.status);
+        return;
+      }
+
+      if (typeof result.remaining_seconds === 'number') {
+        const clamped = Math.max(0, result.remaining_seconds);
+        deadlineMsRef.current = Date.now() + clamped * 1000;
+        setSecondsLeft(clamped);
+      } else if (result.kedaluwarsa_pada) {
+        const diff = Math.max(
+          0,
+          Math.ceil((new Date(result.kedaluwarsa_pada).getTime() - Date.now()) / 1000),
+        );
+        deadlineMsRef.current = Date.now() + diff * 1000;
+        setSecondsLeft(diff);
+      }
+    } catch {
+      // Abaikan error jaringan sesaat agar polling berikutnya tetap berjalan
+    }
+  }, [navigate, onPaymentSuccess, payment]);
+
+  // Timer hitung mundur UI 1 detik & pengecekan ulang otomatis saat mencapai 00:00
+  useEffect(() => {
+    if (!payment || paymentStatus !== 'pending') return;
+    const interval = window.setInterval(() => {
+      const next = Math.max(0, Math.ceil((deadlineMsRef.current - Date.now()) / 1000));
+      setSecondsLeft(next);
+      if (next === 0) {
+        // Timer frontend bukan satu-satunya penentu kedaluwarsa: validasikan ke backend sampai status akhir dikonfirmasi
+        void checkStatusFromBackend();
+      }
     }, 1000);
-    return () => clearInterval(interval);
-  }, [payment]);
+    return () => window.clearInterval(interval);
+  }, [checkStatusFromBackend, payment, paymentStatus]);
+
+  // Polling berkala ke backend setiap 2.5 detik selama pembayaran pending
+  useEffect(() => {
+    if (!payment || paymentStatus !== 'pending') return;
+    void checkStatusFromBackend();
+    const poll = window.setInterval(() => {
+      void checkStatusFromBackend();
+    }, POLL_INTERVAL_MS);
+    return () => window.clearInterval(poll);
+  }, [checkStatusFromBackend, payment, paymentStatus]);
 
   if (!selectedSlot || !payment) {
+    if (hasCompletedRef.current) {
+      return null;
+    }
     return <Navigate to="/jadwal" replace />;
   }
 
   const mm = String(Math.floor(secondsLeft / 60)).padStart(2, '0');
   const ss = String(secondsLeft % 60).padStart(2, '0');
-  const isExpired = secondsLeft <= 0;
-
-  const handleConfirmPayment = async () => {
-    if (confirming || isExpired) return;
-    setConfirming(true);
-    try {
-      const booking = await confirmQrisPayment(payment.order_id, payment);
-      onPaymentSuccess(booking);
-      navigate('/pembayaran/berhasil');
-    } catch {
-      setLoadFailed(true);
-    } finally {
-      setConfirming(false);
-    }
-  };
+  const isExpired =
+    paymentStatus === 'expired' ||
+    paymentStatus === 'failed' ||
+    paymentStatus === 'dibatalkan';
+  const isQrImageUrl = /^https?:\/\//i.test(payment.qris_data);
 
   const handleConfirmCancel = async () => {
-    await cancelQrisPayment(payment.order_id, payment);
-    setCancelModalOpen(false);
-    onPaymentCleared();
-    navigate('/jadwal');
+    setCancelling(true);
+    setCancelError('');
+    try {
+      await cancelQrisPayment(payment.order_id);
+      setCancelModalOpen(false);
+      onPaymentCleared();
+      navigate('/jadwal');
+    } catch (err) {
+      setCancelError(
+        err instanceof Error ? err.message : 'Gagal membatalkan pembayaran.',
+      );
+      await checkStatusFromBackend();
+    } finally {
+      setCancelling(false);
+    }
   };
 
   const handleReturnSchedule = () => {
@@ -140,7 +227,7 @@ export const PembayaranQrisPage: React.FC<PembayaranQrisPageProps> = ({
                   Waktu pembayaran habis
                 </h2>
                 <p className="m-0 text-[16px] leading-[24px] text-[var(--color-muted)]">
-                  Sesi dilepas dan kembali tersedia.
+                  Waktu pembayaran telah habis. Silakan lakukan pemesanan kembali.
                 </p>
               </div>
               <p className="m-0 font-display font-semibold text-[40px] leading-[48px] text-[var(--color-deep)]">
@@ -181,25 +268,28 @@ export const PembayaranQrisPage: React.FC<PembayaranQrisPageProps> = ({
                   </span>
                 </div>
 
-                {/* QR Code Box */}
+                {/* QR Code Box (URL generate-qr-code dari Midtrans Core API Sandbox) */}
                 <div className="flex flex-col items-center gap-[8px] shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleConfirmPayment}
-                    disabled={confirming}
-                    title="Klik pratinjau QRIS untuk simulasi konfirmasi pembayaran"
-                    className="bg-white border border-[var(--color-border)] rounded-[12px] md:rounded-[16px] p-[16px] size-[256px] md:size-[288px] flex items-center justify-center cursor-pointer hover:border-[var(--color-navy)] transition-colors"
-                  >
-                    <QRCodeSVG
-                      value={payment.qris_data}
-                      size={224}
-                      fgColor="#123024"
-                      bgColor="#ffffff"
-                      level="M"
-                    />
-                  </button>
+                  <div className="bg-white border border-[var(--color-border)] rounded-[12px] md:rounded-[16px] p-[16px] size-[256px] md:size-[288px] flex items-center justify-center overflow-hidden">
+                    {isQrImageUrl ? (
+                      <img
+                        src={payment.qris_data}
+                        alt={`QRIS Pembayaran ${payment.order_id}`}
+                        onError={() => setLoadFailed(true)}
+                        className="w-[224px] h-[224px] md:w-[256px] md:h-[256px] object-contain"
+                      />
+                    ) : (
+                      <QRCodeSVG
+                        value={payment.qris_data}
+                        size={224}
+                        fgColor="#123024"
+                        bgColor="#ffffff"
+                        level="M"
+                      />
+                    )}
+                  </div>
                   <span className="text-[12px] leading-[16px] text-[var(--color-muted)]">
-                    Pratinjau QRIS {confirming ? '(Memproses...)' : ''}
+                    Order ID: {payment.order_id}
                   </span>
                 </div>
 
@@ -279,19 +369,18 @@ export const PembayaranQrisPage: React.FC<PembayaranQrisPageProps> = ({
                 )}
               </div>
 
+              <div className="rounded-[12px] bg-[var(--color-page)] px-[16px] py-[12px] text-[13px] leading-[18px] text-[var(--color-muted)] text-center">
+                Status pembayaran diperiksa secara otomatis. Halaman ini akan berpindah otomatis setelah pembayaran QRIS terkonfirmasi.
+              </div>
+
               {/* Action Buttons */}
               <div className="flex flex-col gap-[8px]">
                 <button
                   type="button"
-                  onClick={handleConfirmPayment}
-                  disabled={confirming}
-                  className="bg-[var(--color-button-primary)] hover:bg-[var(--color-navy-hover)] transition-colors text-white text-[14px] font-semibold leading-[20px] min-h-[48px] px-[16px] rounded-full w-full cursor-pointer"
-                >
-                  {confirming ? 'Memverifikasi Pembayaran...' : 'Saya Sudah Membayar'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCancelModalOpen(true)}
+                  onClick={() => {
+                    setCancelError('');
+                    setCancelModalOpen(true);
+                  }}
                   className="bg-white border-[1.5px] border-[var(--color-navy)] hover:bg-[var(--color-page)] transition-colors text-[var(--color-navy)] text-[14px] font-semibold leading-[20px] min-h-[48px] px-[16px] rounded-full w-full cursor-pointer"
                 >
                   Batalkan Pemesanan
@@ -310,7 +399,7 @@ export const PembayaranQrisPage: React.FC<PembayaranQrisPageProps> = ({
       {cancelModalOpen && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-[16px]"
-          onClick={() => setCancelModalOpen(false)}
+          onClick={() => !cancelling && setCancelModalOpen(false)}
         >
           <div
             className="bg-white border border-[var(--color-border)] rounded-[24px] p-[24px] drop-shadow-[0px_8px_12px_rgba(0,0,0,0.06)] w-full max-w-[688px] flex flex-col gap-[24px]"
@@ -322,20 +411,27 @@ export const PembayaranQrisPage: React.FC<PembayaranQrisPageProps> = ({
             <p className="m-0 text-[16px] leading-[24px] text-[var(--color-muted)]">
               Sesi akan dilepas.
             </p>
+            {cancelError && (
+              <div className="rounded-[12px] bg-[var(--color-red-bg)] px-[16px] py-[12px] text-[13px] text-[var(--color-red)]">
+                {cancelError}
+              </div>
+            )}
             <div className="flex flex-col md:flex-row gap-[12px] md:gap-[16px]">
               <button
                 type="button"
+                disabled={cancelling}
                 onClick={() => setCancelModalOpen(false)}
-                className="bg-white border-[1.5px] border-[var(--color-navy)] text-[var(--color-navy)] text-[14px] font-semibold leading-[20px] min-h-[48px] px-[16px] rounded-full w-full md:w-[256px] cursor-pointer"
+                className="bg-white border-[1.5px] border-[var(--color-navy)] text-[var(--color-navy)] text-[14px] font-semibold leading-[20px] min-h-[48px] px-[16px] rounded-full w-full md:w-[256px] cursor-pointer disabled:opacity-60"
               >
                 Tidak
               </button>
               <button
                 type="button"
-                onClick={handleConfirmCancel}
-                className="bg-[var(--color-red)] hover:brightness-95 text-white text-[14px] font-semibold leading-[20px] min-h-[48px] px-[16px] rounded-full w-full md:flex-1 cursor-pointer"
+                disabled={cancelling}
+                onClick={() => void handleConfirmCancel()}
+                className="bg-[var(--color-red)] hover:brightness-95 text-white text-[14px] font-semibold leading-[20px] min-h-[48px] px-[16px] rounded-full w-full md:flex-1 cursor-pointer disabled:opacity-60"
               >
-                Ya, Batalkan
+                {cancelling ? 'Membatalkan...' : 'Ya, Batalkan'}
               </button>
             </div>
           </div>

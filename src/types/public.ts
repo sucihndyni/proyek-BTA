@@ -115,6 +115,7 @@ export interface PembayaranQris {
   status: 'pending' | 'paid' | 'expired' | 'failed' | 'dibatalkan';
   qris_data: string;
   kedaluwarsa_pada: string;
+  remaining_seconds?: number;
   nama_lapangan: string;
   nama_sesi: string;
   durasi_jam: number;
@@ -129,4 +130,11 @@ export interface PemesananSuccess {
   nama_sesi: string;
   nominal: number;
   status_pembayaran: string;
+}
+
+export interface PaymentStatusResponse {
+  status: 'pending' | 'paid' | 'expired' | 'failed' | 'dibatalkan';
+  kedaluwarsa_pada?: string;
+  remaining_seconds?: number;
+  pemesanan?: PemesananSuccess;
 }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { AdminToast, type AdminToastState } from '../../components/admin/AdminToast';
 import {
   createAdminMember,
@@ -665,13 +665,23 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
                   {paginatedMembers.map((member) => (
                     <tr
                       key={member.id_member}
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onClick={(event) => {
+                        event.stopPropagation();
                         setOpenMenuId((prev) =>
                           prev === member.id_member ? null : member.id_member,
                         );
                       }}
-                      className="cursor-pointer transition hover:bg-[#fafaf8]"
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          setOpenMenuId((prev) =>
+                            prev === member.id_member ? null : member.id_member,
+                          );
+                        }
+                      }}
+                      tabIndex={0}
+                      aria-expanded={openMenuId === member.id_member}
+                      className="cursor-pointer transition hover:bg-[var(--color-green-bg)] focus:bg-[var(--color-green-bg)] focus:outline-none"
                     >
                       <td className="px-6 py-4 text-[14px] font-semibold text-[#14231c]">
                         {member.nama_member}
@@ -686,7 +696,7 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
                         {member.kontak}
                       </td>
                       <td className="relative px-6 py-4">
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
                           {member.status === 'aktif' ? (
                             <span className="inline-flex items-center rounded-[8px] bg-[#ddf1e4] px-3 py-1 text-[12px] font-medium text-[#1b6b3a]">
                               Aktif
@@ -696,19 +706,6 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
                               Nonaktif
                             </span>
                           )}
-                          <button
-                            type="button"
-                            aria-label={`Aksi untuk ${member.nama_member}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOpenMenuId((prev) =>
-                                prev === member.id_member ? null : member.id_member,
-                              );
-                            }}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-[8px] text-[#566359] opacity-60 transition hover:bg-[#eef1ea] hover:opacity-100"
-                          >
-                            <MoreHorizontal className="h-4 w-4" />
-                          </button>
                         </div>
 
                         {openMenuId === member.id_member && (

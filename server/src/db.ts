@@ -1,7 +1,10 @@
 import { Pool } from 'pg';
 import dotenv from 'dotenv';
+import { fileURLToPath } from 'node:url';
 
-dotenv.config();
+dotenv.config({
+  path: fileURLToPath(new URL('../.env', import.meta.url)),
+});
 
 const connectionString =
   process.env.DATABASE_URL ||
@@ -9,6 +12,7 @@ const connectionString =
 
 export const pool = new Pool({
   connectionString,
+  options: '-c search_path=public',
 });
 
 export async function checkDbHealth(): Promise<boolean> {

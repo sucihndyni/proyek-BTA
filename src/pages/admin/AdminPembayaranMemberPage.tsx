@@ -1,10 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { AdminToast, type AdminToastState } from '../../components/admin/AdminToast';
 import {
   fetchAdminPembayaranMember,
+  getAdminPembayaranMemberProofUrl,
+  isUploadedAdminPembayaranMemberProof,
   updateAdminPembayaranMember,
+  uploadAdminPembayaranMemberProof,
 } from '../../services/adminApi';
 import type {
   AdminMemberPaymentItem,
@@ -21,6 +24,34 @@ interface AdminPembayaranMemberPageProps {
 }
 
 const PAGE_SIZE = 8;
+const MAX_PROOF_SIZE_BYTES = 5 * 1024 * 1024;
+
+const PAYMENT_STATUS_CARD_CLASSES: Record<
+  AdminMemberPaymentItem['status'],
+  string
+> = {
+  sudah_membayar: 'bg-[var(--color-green-bg)] text-[var(--color-green)] accent-[#1b6b3a]',
+  belum_membayar: 'bg-[var(--color-amber-bg)] text-[var(--color-amber)] accent-[#8a5a00]',
+  terlambat_membayar: 'bg-[var(--color-red-bg)] text-[var(--color-red)] accent-[#b42318]',
+};
+
+const PAYMENT_STATUS_SELECTED_BORDER: Record<
+  AdminMemberPaymentItem['status'],
+  string
+> = {
+  sudah_membayar: 'border-[#1b6b3a]',
+  belum_membayar: 'border-[#8a5a00]',
+  terlambat_membayar: 'border-[#b42318]',
+};
+
+const PAYMENT_STATUS_RADIO_CLASSES: Record<
+  AdminMemberPaymentItem['status'],
+  string
+> = {
+  sudah_membayar: 'accent-[#1b6b3a]',
+  belum_membayar: 'accent-[#8a5a00]',
+  terlambat_membayar: 'accent-[#b42318]',
+};
 
 function formatPeriodeLabel(periode: string): string {
   const match = /^(\d{4})-(\d{2})/.exec(periode.trim());
@@ -34,12 +65,15 @@ function formatPeriodeLabel(periode: string): string {
   return periode;
 }
 
-function todayIso(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+function formatPaymentHistoryDate(dateValue: string): string {
+  const date = new Date(`${dateValue.slice(0, 10)}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) return dateValue;
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
 }
 
 function renderStatusBadge(
@@ -89,11 +123,28 @@ export const AdminPembayaranMemberPage: React.FC<
   const [editStatus, setEditStatus] =
     useState<AdminMemberPaymentItem['status']>('belum_membayar');
   const [tanggalBayar, setTanggalBayar] = useState('');
-  const [metodeBayar, setMetodeBayar] = useState<'qris' | 'transfer' | 'tunai'>('transfer');
+  const [metodeBayar, setMetodeBayar] = useState<
+    'qris' | 'transfer' | 'tunai' | ''
+  >('');
   const [buktiPembayaran, setBuktiPembayaran] = useState('');
+  const [selectedProofFile, setSelectedProofFile] = useState<File | null>(null);
+  const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
+  const [isUploadingProof, setIsUploadingProof] = useState(false);
   const [catatan, setCatatan] = useState('');
   const [drawerError, setDrawerError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
+  const proofInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!selectedProofFile) {
+      setProofPreviewUrl(null);
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(selectedProofFile);
+    setProofPreviewUrl(previewUrl);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [selectedProofFile]);
 
   useEffect(() => {
     const qParam = searchParams.get('q') ?? '';
@@ -147,16 +198,47 @@ export const AdminPembayaranMemberPage: React.FC<
   const openDrawer = (item: AdminMemberPaymentItem) => {
     setSelectedItem(item);
     setEditStatus(item.status);
-    setTanggalBayar(item.tanggal_bayar ? item.tanggal_bayar.slice(0, 10) : todayIso());
-    setMetodeBayar(item.metode_bayar ?? 'transfer');
+    setTanggalBayar(item.tanggal_bayar ? item.tanggal_bayar.slice(0, 10) : '');
+    setMetodeBayar(item.metode_bayar ?? '');
     setBuktiPembayaran(item.bukti_pembayaran ?? '');
+    setSelectedProofFile(null);
     setCatatan(item.catatan ?? '');
     setDrawerError('');
   };
 
   const closeDrawer = () => {
     setSelectedItem(null);
+    setSelectedProofFile(null);
     setDrawerError('');
+  };
+
+  const handleProofFileChange = (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = '';
+    if (!file) return;
+
+    const extension = file.name.split('.').pop()?.toLowerCase();
+    const expectedMime =
+      extension === 'png'
+        ? 'image/png'
+        : extension === 'jpg' || extension === 'jpeg'
+          ? 'image/jpeg'
+          : null;
+    if (!expectedMime || (file.type && file.type !== expectedMime)) {
+      setSelectedProofFile(null);
+      setDrawerError('Format bukti harus JPG, JPEG, atau PNG.');
+      return;
+    }
+    if (file.size > MAX_PROOF_SIZE_BYTES) {
+      setSelectedProofFile(null);
+      setDrawerError('Ukuran bukti pembayaran maksimal 5 MiB.');
+      return;
+    }
+
+    setDrawerError('');
+    setSelectedProofFile(file);
   };
 
   const handleSaveStatus = async (event: React.FormEvent) => {
@@ -177,14 +259,27 @@ export const AdminPembayaranMemberPage: React.FC<
 
     setIsSaving(true);
     try {
+      let savedProofReference = buktiPembayaran.trim() || null;
+      if (selectedProofFile) {
+        setIsUploadingProof(true);
+        savedProofReference = await uploadAdminPembayaranMemberProof(
+          selectedItem.id_pembayaran_member,
+          selectedProofFile,
+        );
+        setBuktiPembayaran(savedProofReference);
+        setSelectedItem((current) =>
+          current ? { ...current, bukti_pembayaran: savedProofReference } : current,
+        );
+        setSelectedProofFile(null);
+        setIsUploadingProof(false);
+      }
+
       await updateAdminPembayaranMember(selectedItem.id_pembayaran_member, {
         status: editStatus,
         tanggal_bayar: editStatus === 'sudah_membayar' ? tanggalBayar : null,
-        metode_bayar: editStatus === 'sudah_membayar' ? metodeBayar : null,
-        bukti_pembayaran:
-          editStatus === 'sudah_membayar' && buktiPembayaran.trim()
-            ? buktiPembayaran.trim()
-            : null,
+        metode_bayar:
+          editStatus === 'sudah_membayar' && metodeBayar ? metodeBayar : null,
+        bukti_pembayaran: savedProofReference,
         catatan: catatan.trim() || null,
       });
 
@@ -202,6 +297,7 @@ export const AdminPembayaranMemberPage: React.FC<
           : 'Gagal memperbarui status pembayaran.',
       );
     } finally {
+      setIsUploadingProof(false);
       setIsSaving(false);
     }
   };
@@ -454,11 +550,11 @@ export const AdminPembayaranMemberPage: React.FC<
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="flex h-full w-full max-w-[480px] flex-col bg-white shadow-2xl"
+            className="flex h-full w-full max-w-[400px] flex-col bg-white shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-[#dde1d8] px-6 py-5">
               <h2 className="text-[18px] font-semibold text-[#14231c]">
-                Perbarui Status
+                Perbarui Status Pembayaran
               </h2>
               <button
                 type="button"
@@ -478,30 +574,31 @@ export const AdminPembayaranMemberPage: React.FC<
               {/* Rincian Tagihan */}
               <div className="rounded-[10px] border border-[#dde1d8] bg-[#f4f5f1] p-4">
                 <p className="text-[12px] font-semibold uppercase tracking-[0.04em] text-[#566359]">
-                  Rincian tagihan
+                  Nama member
                 </p>
                 <p className="mt-1.5 text-[15px] font-semibold text-[#14231c]">
-                  {selectedItem.nama_member}
+                  {selectedItem.nama_member} • {selectedItem.nama_penanggung_jawab}
                 </p>
-                <p className="text-[13px] text-[#566359]">
-                  PJ: {selectedItem.nama_penanggung_jawab} • {selectedItem.kontak}
-                </p>
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#dde1d8] pt-3 text-[13px]">
-                  <span className="text-[#566359]">
-                    Periode {formatPeriodeLabel(selectedItem.periode)}
-                  </span>
-                  <span className="font-bold text-[#14231c]">
-                    {formatRupiah(selectedItem.nominal)}
+                <div className="mt-3 grid grid-cols-2 gap-3 border-t border-[#dde1d8] pt-3">
+                  <div>
+                    <p className="text-[11px] text-[#566359]">Periode iuran</p>
+                    <p className="mt-1 text-[13px] text-[#14231c]">
+                      {formatPeriodeLabel(selectedItem.periode)}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-[#566359]">Nominal</p>
+                    <p className="mt-1 text-[13px] font-semibold text-[#14231c]">
+                      {formatRupiah(selectedItem.nominal)}
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-3 text-[12px]">
+                  <span className="text-[#566359]">Jatuh tempo</span>
+                  <span className="text-right text-[#14231c]">
+                    {formatFullDateId(selectedItem.jatuh_tempo)}
                   </span>
                 </div>
-                <p className="mt-1 text-[12px] text-[#566359]">
-                  Jatuh tempo: {formatFullDateId(selectedItem.jatuh_tempo)}
-                </p>
-                {selectedItem.nama_admin_pencatat && (
-                  <p className="mt-1 text-[12px] text-[#566359]">
-                    Dicatat oleh: {selectedItem.nama_admin_pencatat}
-                  </p>
-                )}
               </div>
 
               {drawerError && (
@@ -529,18 +626,20 @@ export const AdminPembayaranMemberPage: React.FC<
                     <label
                       key={option.value}
                       className={`flex cursor-pointer items-center gap-3 rounded-[10px] border px-4 py-3 text-[14px] transition ${
+                        PAYMENT_STATUS_CARD_CLASSES[option.value]
+                      } ${
                         editStatus === option.value
-                          ? 'border-[#1f4d36] bg-[#f4f8f5] font-semibold text-[#14231c]'
-                          : 'border-[#dde1d8] bg-white text-[#566359] hover:bg-[#fafaf8]'
+                          ? `font-semibold ring-1 ring-current ${PAYMENT_STATUS_SELECTED_BORDER[option.value]}`
+                          : 'border-transparent'
                       }`}
                     >
                       <input
-                        type="radio"
-                        name="status_pembayaran_member"
-                        value={option.value}
-                        checked={editStatus === option.value}
-                        onChange={() => setEditStatus(option.value)}
-                        className="h-4 w-4 accent-[#1f4d36]"
+                            type="radio"
+                            name="status_pembayaran_member"
+                            value={option.value}
+                            checked={editStatus === option.value}
+                            onChange={() => setEditStatus(option.value)}
+                            className={`h-4 w-4 ${PAYMENT_STATUS_RADIO_CLASSES[option.value]}`}
                       />
                       <span>{option.label}</span>
                     </label>
@@ -548,95 +647,176 @@ export const AdminPembayaranMemberPage: React.FC<
                 </div>
               </div>
 
-              {editStatus === 'sudah_membayar' && (
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-[14px] font-medium text-[#14231c]">
-                      Tanggal bayar
-                    </label>
-                    <input
-                      type="date"
-                      value={tanggalBayar}
-                      onChange={(e) => setTanggalBayar(e.target.value)}
-                      className="mt-1.5 h-[46px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-3.5 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[14px] font-medium text-[#14231c]">
-                      Metode bayar
-                    </label>
-                    <select
-                      value={metodeBayar}
-                      onChange={(e) =>
-                        setMetodeBayar(
-                          e.target.value as 'qris' | 'transfer' | 'tunai',
-                        )
-                      }
-                      className="mt-1.5 h-[46px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-3.5 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none"
-                    >
-                      <option value="qris">QRIS</option>
-                      <option value="transfer">Transfer Bank</option>
-                      <option value="tunai">Tunai</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[14px] font-medium text-[#14231c]">
-                      Bukti pembayaran (opsional)
-                    </label>
-                    <input
-                      type="text"
-                      value={buktiPembayaran}
-                      onChange={(e) => setBuktiPembayaran(e.target.value)}
-                      placeholder="Nomor referensi transaksi atau tautan bukti"
-                      className="mt-1.5 h-[46px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-3.5 text-[14px] text-[#14231c] placeholder:text-[#868e87] focus:border-[#1f4d36] focus:outline-none"
-                    />
-                  </div>
-                </div>
-              )}
+              <div className="space-y-4">
+              <div>
+                <label className="block text-[14px] font-medium text-[#14231c]">
+                  Tanggal bayar
+                </label>
+                <input
+                  type="date"
+                  value={tanggalBayar}
+                  onChange={(e) => setTanggalBayar(e.target.value)}
+                  className="mt-1.5 h-[46px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-3.5 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none"
+                />
+                <p className="mt-1 text-[12px] text-[#566359]">
+                  Wajib diisi jika status Sudah Membayar.
+                </p>
+              </div>
 
               <div>
                 <label className="block text-[14px] font-medium text-[#14231c]">
-                  Catatan pembayaran
+                  Metode bayar
+                </label>
+                <select
+                  value={metodeBayar}
+                  onChange={(e) =>
+                    setMetodeBayar(e.target.value as typeof metodeBayar)
+                  }
+                  className="mt-1.5 h-[46px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-3.5 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none"
+                >
+                  <option value="">Pilih metode: QRIS, Transfer, atau Tunai</option>
+                  <option value="qris">QRIS</option>
+                  <option value="transfer">Transfer Bank</option>
+                  <option value="tunai">Tunai</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[14px] font-medium text-[#14231c]">
+                  Bukti pembayaran
+                </label>
+                <input
+                  ref={proofInputRef}
+                  type="file"
+                  accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                  onChange={handleProofFileChange}
+                  className="hidden"
+                />
+                <div className="mt-1.5">
+                      {proofPreviewUrl ||
+                      isUploadedAdminPembayaranMemberProof(
+                        selectedItem.bukti_pembayaran,
+                      ) ? (
+                        <div className="flex items-center gap-3 rounded-[10px] border border-[#dde1d8] p-3">
+                          <img
+                            src={
+                              proofPreviewUrl ??
+                              getAdminPembayaranMemberProofUrl(
+                                selectedItem.id_pembayaran_member,
+                              )
+                            }
+                            alt="Preview bukti pembayaran"
+                            className="h-16 w-16 rounded-[8px] border border-[#dde1d8] object-cover"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[13px] font-medium text-[#14231c]">
+                              {selectedProofFile?.name ?? 'Bukti tersimpan'}
+                            </p>
+                            <p className="text-[12px] text-[#566359]">
+                              {selectedProofFile
+                                ? `${(selectedProofFile.size / 1024).toFixed(0)} KB · belum diunggah`
+                                : 'Bukti pembayaran tersimpan'}
+                            </p>
+                            <div className="mt-2 flex gap-3">
+                              <button
+                                type="button"
+                                disabled={isSaving}
+                                onClick={() => proofInputRef.current?.click()}
+                                className="text-[12px] font-semibold text-[#1f4d36] hover:underline disabled:opacity-60"
+                              >
+                                Ganti gambar
+                              </button>
+                              {selectedProofFile && (
+                                <button
+                                  type="button"
+                                  disabled={isSaving}
+                                  onClick={() => setSelectedProofFile(null)}
+                                  className="text-[12px] font-semibold text-[#b42318] hover:underline disabled:opacity-60"
+                                >
+                                  Hapus pilihan
+                                </button>
+                              )}
+                          </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={() => proofInputRef.current?.click()}
+                          className="flex min-h-[48px] w-full items-center justify-between rounded-[10px] border border-[#dde1d8] bg-white px-3.5 text-left text-[13px] text-[#566359] hover:bg-[#f4f5f1] disabled:opacity-60"
+                        >
+                          <span>Unggah file bukti (JPG, JPEG, atau PNG)</span>
+                          <span className="font-semibold text-[#1f4d36]">Pilih gambar</span>
+                        </button>
+                      )}
+                      <p className="mt-1.5 text-[12px] text-[#868e87]">
+                        Format JPG, JPEG, atau PNG. Maksimal 5 MiB.
+                      </p>
+                      {!isUploadedAdminPembayaranMemberProof(
+                        selectedItem.bukti_pembayaran,
+                      ) &&
+                        buktiPembayaran && (
+                          <p className="mt-1 break-all text-[12px] text-[#566359]">
+                            Referensi sebelumnya: {buktiPembayaran}
+                          </p>
+                        )}
+                    </div>
+                  </div>
+              </div>
+
+              <div>
+                <label className="block text-[14px] font-medium text-[#14231c]">
+                  Catatan (opsional)
                 </label>
                 <textarea
                   rows={3}
                   value={catatan}
                   onChange={(e) => setCatatan(e.target.value)}
-                  placeholder="Catatan verifikasi admin (opsional)"
+                  placeholder="Contoh: dibayar tunai di kasir"
                   className="mt-1.5 w-full rounded-[10px] border border-[#dde1d8] bg-white p-3.5 text-[14px] text-[#14231c] placeholder:text-[#868e87] focus:border-[#1f4d36] focus:outline-none"
                 />
+                <p className="mt-3 text-center text-[11px] text-[#868e87]">
+                  Dicatat oleh:{' '}
+                  {selectedItem.nama_admin_pencatat ?? 'Administrator (otomatis)'}
+                </p>
+                <p className="mt-2 text-center text-[11px] text-[#868e87]">
+                  Pastikan pembayaran sudah diverifikasi sebelum menyimpan.
+                </p>
               </div>
 
               {/* Riwayat Pembayaran */}
               <div>
-                <p className="text-[13px] font-semibold uppercase tracking-[0.04em] text-[#566359]">
-                  Riwayat pembayaran
+                <p className="text-[13px] font-semibold text-[#14231c]">
+                  Riwayat 3 pembayaran terakhir
                 </p>
                 {selectedItem.riwayat.length === 0 ? (
-                  <p className="mt-2 text-[13px] text-[#566359]">
-                    Belum ada riwayat pembayaran sebelumnya.
-                  </p>
+                  <div className="mt-2 rounded-[10px] bg-[#f4f5f1] px-3.5 py-4 text-[13px] text-[#566359]">
+                    Belum ada riwayat pembayaran dalam 3 bulan terakhir.
+                  </div>
                 ) : (
-                  <div className="mt-2 divide-y divide-[#dde1d8] rounded-[10px] border border-[#dde1d8]">
-                    {selectedItem.riwayat.slice(0, 5).map((hist) => (
+                  <div className="mt-2">
+                    {selectedItem.riwayat.slice(0, 3).map((hist) => (
                       <div
                         key={hist.id_pembayaran_member}
-                        className="flex items-center justify-between gap-2 px-3.5 py-2.5 text-[12px]"
+                        className="border-b border-[#dde1d8] py-2.5 last:border-0"
                       >
-                        <div>
-                          <p className="font-semibold text-[#14231c]">
+                        <div className="flex items-center justify-between gap-3 text-[12px]">
+                          <p className="font-medium text-[#14231c]">
                             {formatPeriodeLabel(hist.periode)}
                           </p>
-                          <p className="text-[#566359]">
+                          <span className="font-medium text-[#14231c]">
                             {formatRupiah(hist.nominal)}
-                            {hist.tanggal_bayar
-                              ? ` • Dibayar ${formatFullDateId(hist.tanggal_bayar)}`
-                              : ''}
-                          </p>
+                          </span>
                         </div>
-                        {renderStatusBadge(hist.status)}
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-[#566359]">
+                            {hist.tanggal_bayar
+                              ? `Dibayar ${formatPaymentHistoryDate(hist.tanggal_bayar)}`
+                              : 'Belum ada tanggal bayar'}
+                          </span>
+                          {renderStatusBadge(hist.status)}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -659,7 +839,11 @@ export const AdminPembayaranMemberPage: React.FC<
                 disabled={isSaving}
                 className="h-[44px] flex-1 rounded-[10px] bg-[#1f4d36] px-4 text-[14px] font-semibold text-white hover:bg-[#173c2a] disabled:opacity-60"
               >
-                {isSaving ? 'Menyimpan...' : 'Simpan'}
+                {isUploadingProof
+                  ? 'Mengunggah bukti...'
+                  : isSaving
+                    ? 'Menyimpan...'
+                    : 'Simpan'}
               </button>
             </div>
           </aside>

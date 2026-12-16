@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "test": "tsx --test src/admin/security.test.ts",
+    "test": "tsx --test src/admin/security.test.ts src/admin/paymentProof.test.ts src/services/midtrans.test.ts",
     "admin:create": "tsx src/scripts/createAdmin.ts"
   },
   "dependencies": {

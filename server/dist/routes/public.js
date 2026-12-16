@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { pool } from '../db.js';
+import { cancelMidtransTransaction, createMidtransQrisCharge, getMidtransTransactionStatus, isMidtransConfigured, mapMidtransTransactionStatus, verifyMidtransSignature, } from '../services/midtrans.js';
 export const publicRouter = Router();
 const DAYS_ORDER = [
     'senin',
@@ -22,6 +23,150 @@ function addDays(dateStr, days) {
     const dt = new Date(Date.UTC(y, m - 1, d + days));
     return dt.toISOString().slice(0, 10);
 }
+async function finalizePaidTransaction(client, pay, gatewayPayload, referensiGateway) {
+    if (pay.status !== 'paid') {
+        const conflictActive = await client.query(`SELECT id_pemesanan
+       FROM pemesanan
+       WHERE id_jadwal = $1 AND tanggal_main = $2 AND status_pesanan = 'aktif' AND id_pembayaran <> $3
+       LIMIT 1`, [pay.id_jadwal, pay.tanggal_main_str, pay.id_pembayaran]);
+        if (conflictActive.rows.length > 0) {
+            throw new Error('Slot sudah terisi oleh pemesanan aktif lain.');
+        }
+        await client.query(`UPDATE pembayaran
+       SET status = 'paid',
+           dibayar_pada = COALESCE(dibayar_pada, CURRENT_TIMESTAMP),
+           referensi_gateway = COALESCE($2, referensi_gateway),
+           respons_gateway = COALESCE($3::json, respons_gateway)
+       WHERE id_pembayaran = $1`, [
+            pay.id_pembayaran,
+            referensiGateway || pay.referensi_gateway || null,
+            gatewayPayload ? JSON.stringify(gatewayPayload) : null,
+        ]);
+    }
+    const existingBooking = await client.query(`SELECT *, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main
+     FROM pemesanan
+     WHERE id_pembayaran = $1`, [pay.id_pembayaran]);
+    let pemesanan = existingBooking.rows[0];
+    if (!pemesanan) {
+        const tanggalIso = pay.tanggal_main_str;
+        const tanggalRaw = tanggalIso.slice(2).replace(/-/g, '');
+        const countRes = await client.query(`SELECT COUNT(*)::int AS total FROM pemesanan WHERE tanggal_main = $1`, [tanggalIso]);
+        const seq = String((countRes.rows[0]?.total ?? 0) + 1).padStart(3, '0');
+        let kodePemesanan = `BTA-${tanggalRaw}-${seq}`;
+        try {
+            const bookRes = await client.query(`INSERT INTO pemesanan (
+           kode_pemesanan, id_pembayaran, id_jadwal, tanggal_main,
+           nama_pemesan, no_whatsapp, status_pesanan, status_pembayaran
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, 'aktif', 'lunas')
+         ON CONFLICT (id_pembayaran) DO NOTHING
+         RETURNING *, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main`, [
+                kodePemesanan,
+                pay.id_pembayaran,
+                pay.id_jadwal,
+                tanggalIso,
+                pay.nama_pemesan,
+                pay.no_whatsapp,
+            ]);
+            pemesanan = bookRes.rows[0];
+        }
+        catch {
+            kodePemesanan = `BTA-${tanggalRaw}-${String(pay.id_pembayaran).padStart(4, '0')}`;
+            const retryRes = await client.query(`INSERT INTO pemesanan (
+           kode_pemesanan, id_pembayaran, id_jadwal, tanggal_main,
+           nama_pemesan, no_whatsapp, status_pesanan, status_pembayaran
+         )
+         VALUES ($1, $2, $3, $4, $5, $6, 'aktif', 'lunas')
+         ON CONFLICT (id_pembayaran) DO NOTHING
+         RETURNING *, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main`, [
+                kodePemesanan,
+                pay.id_pembayaran,
+                pay.id_jadwal,
+                tanggalIso,
+                pay.nama_pemesan,
+                pay.no_whatsapp,
+            ]);
+            pemesanan = retryRes.rows[0];
+        }
+        if (!pemesanan) {
+            const refetched = await client.query(`SELECT *, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main
+         FROM pemesanan WHERE id_pembayaran = $1`, [pay.id_pembayaran]);
+            pemesanan = refetched.rows[0];
+        }
+    }
+    return {
+        ...pemesanan,
+        status_pembayaran: 'Lunas',
+        nominal: Number(pay.nominal),
+        nama_lapangan: pay.nama_lapangan,
+        nama_sesi: pay.nama_sesi,
+        durasi_jam: Number(pay.durasi_jam),
+    };
+}
+/**
+ * Validasi transaksi pending yang melewati kedaluwarsa_pada terhadap Midtrans sebelum melepas slot,
+ * sehingga transaksi yang sudah settlement tidak pernah berubah menjadi expired.
+ */
+export async function syncExpiredPendingPaymentsWithGateway() {
+    const overdueRes = await pool.query(`SELECT id_pembayaran, order_id
+     FROM pembayaran
+     WHERE status = 'pending' AND kedaluwarsa_pada < CURRENT_TIMESTAMP`);
+    for (const row of overdueRes.rows) {
+        let outcome = 'expired';
+        let gatewayStatus = null;
+        if (isMidtransConfigured()) {
+            try {
+                gatewayStatus = await getMidtransTransactionStatus(row.order_id);
+                if (gatewayStatus) {
+                    outcome = mapMidtransTransactionStatus(gatewayStatus.transaction_status, gatewayStatus.fraud_status);
+                    if (outcome === 'pending') {
+                        // Jika di Midtrans masih pending padahal kedaluwarsa_pada lokal sudah habis, lepas slot menjadi expired
+                        outcome = 'expired';
+                    }
+                }
+            }
+            catch (err) {
+                console.warn(`Gagal memvalidasi status Midtrans untuk ${row.order_id}:`, err);
+                continue;
+            }
+        }
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const payRes = await client.query(`SELECT p.*, TO_CHAR(p.tanggal_main, 'YYYY-MM-DD') AS tanggal_main_str,
+                l.nama_lapangan, s.nama_sesi, s.durasi_jam
+         FROM pembayaran p
+         JOIN jadwal j ON j.id_jadwal = p.id_jadwal
+         JOIN lapangan l ON l.id_lapangan = j.id_lapangan
+         JOIN sesi s ON s.id_sesi = j.id_sesi
+         WHERE p.id_pembayaran = $1
+         FOR UPDATE`, [row.id_pembayaran]);
+            const locked = payRes.rows[0];
+            if (!locked || locked.status !== 'pending') {
+                await client.query('COMMIT');
+                continue;
+            }
+            if (outcome === 'paid') {
+                await finalizePaidTransaction(client, locked, gatewayStatus, gatewayStatus?.transaction_id ?? null);
+            }
+            else {
+                const nextStatus = outcome === 'dibatalkan' || outcome === 'failed' ? outcome : 'expired';
+                await client.query(`UPDATE pembayaran
+           SET status = $2,
+               respons_gateway = COALESCE($3::json, respons_gateway)
+           WHERE id_pembayaran = $1 AND status = 'pending'`, [row.id_pembayaran, nextStatus, gatewayStatus ? JSON.stringify(gatewayStatus) : null]);
+            }
+            await client.query('COMMIT');
+        }
+        catch (err) {
+            await client.query('ROLLBACK');
+            console.error(`Gagal sinkronisasi pembayaran ${row.order_id}:`, err);
+        }
+        finally {
+            client.release();
+        }
+    }
+}
 // GET /api/public/bootstrap — profil, kontak_whatsapp, layanan, fasilitas, jumlah_lapangan
 publicRouter.get('/bootstrap', async (_req, res) => {
     try {
@@ -29,9 +174,9 @@ publicRouter.get('/bootstrap', async (_req, res) => {
             pool.query('SELECT * FROM profil_lapangan WHERE id_profil = 1'),
             pool.query('SELECT * FROM kontak_whatsapp WHERE id_kontak = 1'),
             pool.query('SELECT * FROM layanan WHERE tampil = 1 ORDER BY urutan ASC, id_layanan ASC'),
-            pool.query('SELECT * FROM fasilitas_lapangan WHERE tampil = 1 ORDER BY urutan ASC, id_fasilitas ASC'),
+            pool.query('SELECT * FROM fasilitas WHERE tampil = 1 ORDER BY urutan ASC, id_fasilitas ASC'),
             pool.query('SELECT COUNT(*)::int AS total FROM lapangan WHERE aktif = 1'),
-            pool.query("SELECT kunci, nilai FROM pengaturan"),
+            pool.query('SELECT kunci, nilai FROM pengaturan'),
         ]);
         const pengaturan = {};
         for (const row of pengaturanRes.rows) {
@@ -62,16 +207,13 @@ publicRouter.get('/jadwal', async (req, res) => {
         : '2026-11-02';
     const weekEnd = addDays(weekStart, 6);
     try {
-        // Expire pending payments past kedaluwarsa_pada
-        await pool.query(`UPDATE pembayaran
-       SET status = 'expired'
-       WHERE status = 'pending' AND kedaluwarsa_pada < CURRENT_TIMESTAMP`);
+        await syncExpiredPendingPaymentsWithGateway();
         const [lapanganRes, sesiRes, jadwalRes, pembayaranPendingRes, pemesananAktifRes, pengaturanRes] = await Promise.all([
             pool.query('SELECT * FROM lapangan WHERE aktif = 1 ORDER BY id_lapangan ASC'),
             pool.query('SELECT * FROM sesi ORDER BY jam_mulai ASC'),
             pool.query(`SELECT j.id_jadwal, j.id_lapangan, j.id_sesi, j.hari, j.id_member, j.status, j.catatan,
                   m.nama_member
-           FROM jadwal_lapangan j
+           FROM jadwal j
            LEFT JOIN member m ON m.id_member = j.id_member AND m.status = 'aktif'`),
             pool.query(`SELECT id_pembayaran, id_jadwal, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main,
                   nama_pemesan, order_id, kedaluwarsa_pada
@@ -79,7 +221,7 @@ publicRouter.get('/jadwal', async (req, res) => {
            WHERE status = 'pending' AND tanggal_main BETWEEN $1 AND $2`, [weekStart, weekEnd]),
             pool.query(`SELECT id_pemesanan, kode_pemesanan, id_jadwal, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main,
                   nama_pemesan
-           FROM pesanan
+           FROM pemesanan
            WHERE status_pesanan = 'aktif' AND tanggal_main BETWEEN $1 AND $2`, [weekStart, weekEnd]),
             pool.query("SELECT nilai FROM pengaturan WHERE kunci = 'tarif_visit_per_jam'"),
         ]);
@@ -148,23 +290,27 @@ publicRouter.get('/jadwal', async (req, res) => {
         });
     }
 });
-// POST /api/public/pembayaran — tahan slot 10 menit & buat QRIS
+// POST /api/public/pembayaran — tahan slot 10 menit & buat transaksi QRIS Midtrans Sandbox
 publicRouter.post('/pembayaran', async (req, res) => {
     const { id_jadwal, tanggal_main, nama_pemesan, no_whatsapp } = req.body ?? {};
     if (!id_jadwal || !tanggal_main || !nama_pemesan?.trim() || !no_whatsapp?.trim()) {
         res.status(400).json({ error: 'Data pemesan dan slot jadwal wajib diisi.' });
         return;
     }
+    if (!isMidtransConfigured()) {
+        res.status(503).json({ error: 'Konfigurasi Midtrans Server Key belum tersedia di server.' });
+        return;
+    }
     const client = await pool.connect();
     try {
+        await syncExpiredPendingPaymentsWithGateway();
         await client.query('BEGIN');
-        // Release expired holds first
-        await client.query(`UPDATE pembayaran SET status = 'expired' WHERE status = 'pending' AND kedaluwarsa_pada < CURRENT_TIMESTAMP`);
         const jadwalRes = await client.query(`SELECT j.id_jadwal, j.status, j.hari, l.nama_lapangan, s.nama_sesi, s.durasi_jam
-       FROM jadwal_lapangan j
+       FROM jadwal j
        JOIN lapangan l ON l.id_lapangan = j.id_lapangan
        JOIN sesi s ON s.id_sesi = j.id_sesi
-       WHERE j.id_jadwal = $1`, [id_jadwal]);
+       WHERE j.id_jadwal = $1
+       FOR UPDATE OF j`, [id_jadwal]);
         const jadwal = jadwalRes.rows[0];
         if (!jadwal) {
             await client.query('ROLLBACK');
@@ -181,7 +327,7 @@ publicRouter.post('/pembayaran', async (req, res) => {
             res.status(409).json({ error: 'Jadwal ini digunakan member tetap.' });
             return;
         }
-        const existingBooking = await client.query(`SELECT id_pemesanan FROM pesanan WHERE id_jadwal = $1 AND tanggal_main = $2 AND status_pesanan = 'aktif'`, [id_jadwal, tanggal_main]);
+        const existingBooking = await client.query(`SELECT id_pemesanan FROM pemesanan WHERE id_jadwal = $1 AND tanggal_main = $2 AND status_pesanan = 'aktif'`, [id_jadwal, tanggal_main]);
         if (existingBooking.rows.length > 0) {
             await client.query('ROLLBACK');
             res.status(409).json({ error: 'Slot sudah terisi oleh pemesan lain.' });
@@ -198,23 +344,34 @@ publicRouter.post('/pembayaran', async (req, res) => {
         const tarifPerJam = Number(tarifRes.rows[0]?.nilai ?? 60000);
         const batasMenit = Number(batasRes.rows[0]?.nilai ?? 10);
         const nominal = Math.round(Number(jadwal.durasi_jam) * tarifPerJam);
-        const orderId = `ORD-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
-        const qrisData = `00020101021226580016ID.CO.BTA.QRIS0118936009140000000001520479975303360540${nominal}5802ID5923Belalang Tennis Academy6009Pekanbaru62240120${orderId}6304BTA1`;
+        const orderId = `BTA-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`;
+        const charge = await createMidtransQrisCharge({
+            orderId,
+            grossAmount: nominal,
+            customerName: nama_pemesan.trim(),
+            customerPhone: no_whatsapp.trim(),
+            itemName: `${jadwal.nama_lapangan} (${jadwal.nama_sesi})`,
+            expiryMinutes: batasMenit,
+        });
         const insertRes = await client.query(`INSERT INTO pembayaran (
          id_jadwal, tanggal_main, nama_pemesan, no_whatsapp,
-         order_id, nominal, status, qris_data, kedaluwarsa_pada
+         order_id, referensi_gateway, nominal, status, qris_data, kedaluwarsa_pada, respons_gateway
        )
-       VALUES ($1, $2, $3, $4, $5, $6, 'pending', $7, CURRENT_TIMESTAMP + ($8 || ' minutes')::INTERVAL)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, CURRENT_TIMESTAMP + ($9 || ' minutes')::INTERVAL, $10::json)
        RETURNING id_pembayaran, id_jadwal, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main,
-                 nama_pemesan, no_whatsapp, order_id, nominal, status, qris_data, kedaluwarsa_pada`, [
+                 nama_pemesan, no_whatsapp, order_id, referensi_gateway, nominal::float8 AS nominal,
+                 status, qris_data, kedaluwarsa_pada,
+                 GREATEST(0, CEIL(EXTRACT(EPOCH FROM (kedaluwarsa_pada - CURRENT_TIMESTAMP))))::int AS remaining_seconds`, [
             id_jadwal,
             tanggal_main,
             nama_pemesan.trim(),
             no_whatsapp.trim(),
             orderId,
+            charge.raw.transaction_id ?? null,
             nominal,
-            qrisData,
+            charge.qrCodeUrl,
             String(batasMenit),
+            JSON.stringify(charge.raw),
         ]);
         await client.query('COMMIT');
         res.status(201).json({
@@ -230,22 +387,46 @@ publicRouter.post('/pembayaran', async (req, res) => {
     catch (error) {
         await client.query('ROLLBACK');
         console.error('Error POST /api/public/pembayaran:', error);
-        res.status(503).json({ error: 'Gagal membuat transaksi pembayaran QRIS.' });
+        res.status(502).json({
+            error: error instanceof Error
+                ? error.message
+                : 'Gagal membuat transaksi pembayaran QRIS Midtrans.',
+        });
     }
     finally {
         client.release();
     }
 });
-// POST /api/public/pembayaran/:orderId/konfirmasi
-publicRouter.post('/pembayaran/:orderId/konfirmasi', async (req, res) => {
-    const { orderId } = req.params;
+// POST /api/public/midtrans/webhook — Payment Notification URL dari Midtrans Sandbox
+publicRouter.post('/midtrans/webhook', async (req, res) => {
+    const { order_id: orderId, status_code: statusCode, gross_amount: grossAmount, signature_key: signatureKey, transaction_status: transactionStatus, fraud_status: fraudStatus, transaction_id: transactionId, } = req.body ?? {};
+    if (typeof orderId !== 'string' ||
+        !orderId ||
+        statusCode === undefined ||
+        grossAmount === undefined ||
+        typeof signatureKey !== 'string' ||
+        !signatureKey) {
+        res.status(400).json({ error: 'Payload notifikasi Midtrans tidak lengkap.' });
+        return;
+    }
+    const isSignatureValid = verifyMidtransSignature({
+        orderId,
+        statusCode: String(statusCode),
+        grossAmount: String(grossAmount),
+        signatureKey,
+    });
+    if (!isSignatureValid) {
+        console.warn(`Webhook Midtrans ditolak (403): signature_key tidak valid untuk order_id=${orderId}. Pastikan MIDTRANS_SIGNATURE_KEY / MIDTRANS_SERVER_KEY sesuai.`);
+        res.status(403).json({ error: 'Signature key tidak valid.' });
+        return;
+    }
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
         const payRes = await client.query(`SELECT p.*, TO_CHAR(p.tanggal_main, 'YYYY-MM-DD') AS tanggal_main_str,
               l.nama_lapangan, s.nama_sesi, s.durasi_jam
        FROM pembayaran p
-       JOIN jadwal_lapangan j ON j.id_jadwal = p.id_jadwal
+       JOIN jadwal j ON j.id_jadwal = p.id_jadwal
        JOIN lapangan l ON l.id_lapangan = j.id_lapangan
        JOIN sesi s ON s.id_sesi = j.id_sesi
        WHERE p.order_id = $1
@@ -253,66 +434,142 @@ publicRouter.post('/pembayaran/:orderId/konfirmasi', async (req, res) => {
         const pay = payRes.rows[0];
         if (!pay) {
             await client.query('ROLLBACK');
-            res.status(404).json({ error: 'Pembayaran tidak ditemukan.' });
+            res.status(404).json({ error: 'Transaksi tidak ditemukan.' });
             return;
         }
-        if (pay.status === 'pending' && new Date(pay.kedaluwarsa_pada).getTime() < Date.now()) {
-            await client.query(`UPDATE pembayaran SET status = 'expired' WHERE id_pembayaran = $1`, [
+        if (Math.round(Number(pay.nominal)) !== Math.round(Number(grossAmount))) {
+            await client.query('ROLLBACK');
+            res.status(400).json({ error: 'Nominal pembayaran tidak sesuai.' });
+            return;
+        }
+        const mappedOutcome = mapMidtransTransactionStatus(typeof transactionStatus === 'string' ? transactionStatus : undefined, typeof fraudStatus === 'string' ? fraudStatus : undefined);
+        if (mappedOutcome === 'paid') {
+            await finalizePaidTransaction(client, pay, req.body, typeof transactionId === 'string' ? transactionId : null);
+            await client.query('COMMIT');
+            res.json({ ok: true, order_id: orderId, status: 'paid' });
+            return;
+        }
+        if (pay.status === 'paid') {
+            // Transaksi yang sudah berhasil tidak boleh diturunkan menjadi expired/failed
+            await client.query('COMMIT');
+            res.json({ ok: true, order_id: orderId, status: 'paid' });
+            return;
+        }
+        if (mappedOutcome === 'expired' || mappedOutcome === 'dibatalkan' || mappedOutcome === 'failed') {
+            await client.query(`UPDATE pembayaran
+         SET status = $2,
+             referensi_gateway = COALESCE($3, referensi_gateway),
+             respons_gateway = $4::json
+         WHERE id_pembayaran = $1 AND status = 'pending'`, [
                 pay.id_pembayaran,
+                mappedOutcome,
+                typeof transactionId === 'string' ? transactionId : null,
+                JSON.stringify(req.body),
             ]);
             await client.query('COMMIT');
-            res.status(410).json({ error: 'Waktu pembayaran habis.', status: 'expired' });
+            res.json({ ok: true, order_id: orderId, status: mappedOutcome });
             return;
         }
-        if (pay.status === 'dibatalkan' || pay.status === 'expired' || pay.status === 'failed') {
-            await client.query('ROLLBACK');
-            res.status(409).json({ error: `Pembayaran berstatus ${pay.status}.` });
-            return;
-        }
-        if (pay.status === 'pending') {
-            await client.query(`UPDATE pembayaran
-         SET status = 'paid', dibayar_pada = CURRENT_TIMESTAMP, referensi_gateway = $2
-         WHERE id_pembayaran = $1`, [pay.id_pembayaran, `GW-${pay.id_pembayaran}-${Date.now()}`]);
-        }
-        const existingBooking = await client.query(`SELECT *, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main FROM pesanan WHERE id_pembayaran = $1`, [pay.id_pembayaran]);
-        let pemesanan = existingBooking.rows[0];
-        if (!pemesanan) {
-            const tanggalIso = pay.tanggal_main_str;
-            const tanggalRaw = tanggalIso.slice(2).replace(/-/g, '');
-            const countRes = await client.query(`SELECT COUNT(*)::int AS total FROM pesanan WHERE tanggal_main = $1`, [tanggalIso]);
-            const seq = String((countRes.rows[0]?.total ?? 0) + 1).padStart(3, '0');
-            const kodePemesanan = `BTA-${tanggalRaw}-${seq}`;
-            const bookRes = await client.query(`INSERT INTO pesanan (
-           kode_pemesanan, id_pembayaran, id_jadwal, tanggal_main,
-           nama_pemesan, no_whatsapp, status_pesanan, status_pembayaran
-         )
-         VALUES ($1, $2, $3, $4, $5, $6, 'aktif', 'lunas')
-         RETURNING *, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main`, [
-                kodePemesanan,
-                pay.id_pembayaran,
-                pay.id_jadwal,
-                tanggalIso,
-                pay.nama_pemesan,
-                pay.no_whatsapp,
-            ]);
-            pemesanan = bookRes.rows[0];
-        }
+        await client.query(`UPDATE pembayaran
+       SET referensi_gateway = COALESCE($2, referensi_gateway),
+           respons_gateway = $3::json
+       WHERE id_pembayaran = $1 AND status = 'pending'`, [
+            pay.id_pembayaran,
+            typeof transactionId === 'string' ? transactionId : null,
+            JSON.stringify(req.body),
+        ]);
         await client.query('COMMIT');
-        res.json({
-            source: 'postgresql',
-            pemesanan: {
-                ...pemesanan,
-                nominal: Number(pay.nominal),
-                nama_lapangan: pay.nama_lapangan,
-                nama_sesi: pay.nama_sesi,
-                durasi_jam: Number(pay.durasi_jam),
-            },
-        });
+        res.json({ ok: true, order_id: orderId, status: pay.status });
     }
     catch (error) {
         await client.query('ROLLBACK');
-        console.error('Error konfirmasi pembayaran:', error);
-        res.status(503).json({ error: 'Gagal mengonfirmasi pembayaran.' });
+        console.error('Error POST /api/public/midtrans/webhook:', error);
+        res.status(500).json({ error: 'Gagal memproses notifikasi Midtrans.' });
+    }
+    finally {
+        client.release();
+    }
+});
+// GET /api/public/pembayaran/:orderId/status — polling otomatis status transaksi oleh halaman pelanggan
+publicRouter.get('/pembayaran/:orderId/status', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const { orderId } = req.params;
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const payRes = await client.query(`SELECT p.*, TO_CHAR(p.tanggal_main, 'YYYY-MM-DD') AS tanggal_main_str,
+              (p.kedaluwarsa_pada <= CURRENT_TIMESTAMP) AS db_expired,
+              GREATEST(0, CEIL(EXTRACT(EPOCH FROM (p.kedaluwarsa_pada - CURRENT_TIMESTAMP))))::int AS remaining_seconds,
+              l.nama_lapangan, s.nama_sesi, s.durasi_jam
+       FROM pembayaran p
+       JOIN jadwal j ON j.id_jadwal = p.id_jadwal
+       JOIN lapangan l ON l.id_lapangan = j.id_lapangan
+       JOIN sesi s ON s.id_sesi = j.id_sesi
+       WHERE p.order_id = $1
+       FOR UPDATE OF p`, [orderId]);
+        const pay = payRes.rows[0];
+        if (!pay) {
+            await client.query('ROLLBACK');
+            res.status(404).json({ error: 'Transaksi pembayaran tidak ditemukan.' });
+            return;
+        }
+        if (pay.status === 'paid') {
+            const booking = await finalizePaidTransaction(client, pay, null, pay.referensi_gateway);
+            await client.query('COMMIT');
+            res.json({ status: 'paid', pemesanan: booking });
+            return;
+        }
+        if (pay.status === 'pending') {
+            let gatewayStatus = null;
+            let outcome = 'pending';
+            if (isMidtransConfigured()) {
+                try {
+                    gatewayStatus = await getMidtransTransactionStatus(orderId);
+                    if (gatewayStatus) {
+                        outcome = mapMidtransTransactionStatus(gatewayStatus.transaction_status, gatewayStatus.fraud_status);
+                    }
+                }
+                catch (err) {
+                    console.warn(`Polling gagal cek status Midtrans ${orderId}:`, err);
+                }
+            }
+            if (outcome === 'paid') {
+                const booking = await finalizePaidTransaction(client, pay, gatewayStatus, gatewayStatus?.transaction_id ?? null);
+                await client.query('COMMIT');
+                res.json({ status: 'paid', pemesanan: booking });
+                return;
+            }
+            const dbExpired = Boolean(pay.db_expired);
+            const resolvedExpired = outcome === 'expired' || (outcome === 'pending' && dbExpired);
+            if (resolvedExpired || outcome === 'dibatalkan' || outcome === 'failed') {
+                const nextStatus = outcome === 'dibatalkan' || outcome === 'failed' ? outcome : 'expired';
+                await client.query(`UPDATE pembayaran
+           SET status = $2,
+               respons_gateway = COALESCE($3::json, respons_gateway)
+           WHERE id_pembayaran = $1 AND status = 'pending'`, [
+                    pay.id_pembayaran,
+                    nextStatus,
+                    gatewayStatus ? JSON.stringify(gatewayStatus) : null,
+                ]);
+                await client.query('COMMIT');
+                res.json({ status: nextStatus, remaining_seconds: 0 });
+                return;
+            }
+            await client.query('COMMIT');
+            res.json({
+                status: 'pending',
+                kedaluwarsa_pada: pay.kedaluwarsa_pada,
+                remaining_seconds: Number(pay.remaining_seconds ?? 0),
+            });
+            return;
+        }
+        await client.query('COMMIT');
+        res.json({ status: pay.status, remaining_seconds: 0 });
+    }
+    catch (error) {
+        await client.query('ROLLBACK');
+        console.error('Error GET /api/public/pembayaran/:orderId/status:', error);
+        res.status(503).json({ error: 'Gagal memeriksa status pembayaran.' });
     }
     finally {
         client.release();
@@ -322,11 +579,21 @@ publicRouter.post('/pembayaran/:orderId/konfirmasi', async (req, res) => {
 publicRouter.post('/pembayaran/:orderId/batalkan', async (req, res) => {
     const { orderId } = req.params;
     try {
+        await cancelMidtransTransaction(orderId);
         const result = await pool.query(`UPDATE pembayaran
        SET status = 'dibatalkan'
        WHERE order_id = $1 AND status = 'pending'
        RETURNING id_pembayaran, status`, [orderId]);
         if (result.rows.length === 0) {
+            const existing = await pool.query('SELECT status FROM pembayaran WHERE order_id = $1', [
+                orderId,
+            ]);
+            if (existing.rows[0]?.status === 'paid') {
+                res.status(409).json({
+                    error: 'Pembayaran sudah berhasil terkonfirmasi dan tidak dapat dibatalkan.',
+                });
+                return;
+            }
             res.status(404).json({ error: 'Pembayaran pending tidak ditemukan.' });
             return;
         }

@@ -1,6 +1,11 @@
-import { Router } from 'express';
+import { raw, Router, } from 'express';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pool } from '../db.js';
 import { verifyAdminPassword } from '../admin/password.js';
+import { syncExpiredPendingPaymentsWithGateway } from './public.js';
 import { ADMIN_COOKIE_NAME, ADMIN_COOKIE_PATH, ADMIN_SESSION_TTL_SECONDS, createAdminSessionToken, isAdminSessionConfigured, readAdminCookie, verifyAdminSessionToken, } from '../admin/session.js';
 const databaseQuery = (text, values) => pool.query(text, values);
 const DAYS_ORDER = [
@@ -12,6 +17,54 @@ const DAYS_ORDER = [
     'sabtu',
     'minggu',
 ];
+const MEMBER_PAYMENT_PROOF_MAX_BYTES = 5 * 1024 * 1024;
+const MEMBER_PAYMENT_PROOF_DIRECTORY = fileURLToPath(new URL('../../uploads/member-payment-proofs/', import.meta.url));
+const MEMBER_PAYMENT_PROOF_REFERENCE_PREFIX = 'bta-upload:';
+export function validateMemberPaymentProof(contentType, file) {
+    if (file.byteLength === 0 || file.byteLength > MEMBER_PAYMENT_PROOF_MAX_BYTES) {
+        return null;
+    }
+    const normalizedType = contentType.split(';', 1)[0].trim().toLowerCase();
+    const isPng = normalizedType === 'image/png' &&
+        file.byteLength >= 8 &&
+        Buffer.from(file.subarray(0, 8)).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    if (isPng)
+        return { extension: 'png', mimeType: 'image/png' };
+    const isJpeg = normalizedType === 'image/jpeg' &&
+        file.byteLength >= 3 &&
+        file[0] === 0xff &&
+        file[1] === 0xd8 &&
+        file[2] === 0xff;
+    if (isJpeg)
+        return { extension: 'jpg', mimeType: 'image/jpeg' };
+    return null;
+}
+function getStoredMemberPaymentProofFilename(reference) {
+    const match = /^bta-upload:(proof-[a-f0-9-]{36}\.(?:png|jpg))$/i.exec(reference ?? '');
+    return match?.[1] ?? null;
+}
+async function removeStoredMemberPaymentProof(reference) {
+    const filename = getStoredMemberPaymentProofFilename(reference);
+    if (!filename)
+        return;
+    try {
+        await unlink(join(MEMBER_PAYMENT_PROOF_DIRECTORY, filename));
+    }
+    catch (error) {
+        if (error.code !== 'ENOENT') {
+            console.warn('Gagal menghapus bukti pembayaran member lama:', error);
+        }
+    }
+}
+const memberPaymentProofBodyErrorHandler = (error, _request, response, next) => {
+    if (error?.type === 'entity.too.large') {
+        response.status(413).json({
+            error: 'Ukuran bukti pembayaran maksimal 5 MiB.',
+        });
+        return;
+    }
+    next(error);
+};
 const BULAN_ID = [
     'Januari',
     'Februari',
@@ -45,6 +98,19 @@ function getHariFromDateStr(dateStr) {
 function formatMonthYearFromIso(periodeIso) {
     const [y, m] = periodeIso.split('-').map(Number);
     return `${BULAN_ID[(m || 1) - 1]} ${y}`;
+}
+function getThreeMonthsBeforePeriod(periodeIso) {
+    const [year, month] = periodeIso.split('-').map(Number);
+    const start = new Date(Date.UTC(year, month - 1 - 3, 1));
+    return start.toISOString().slice(0, 10);
+}
+export function selectRecentMemberPaymentHistory(history, current) {
+    const earliestPeriod = getThreeMonthsBeforePeriod(current.periode);
+    return history
+        .filter((item) => item.id_pembayaran_member !== current.id_pembayaran_member &&
+        item.periode < current.periode &&
+        item.periode >= earliestPeriod)
+        .slice(0, 3);
 }
 async function syncMissingNotifications() {
     // Pastikan setiap tagihan belum/terlambat membayar memiliki entri notifikasi
@@ -183,13 +249,13 @@ export function createAdminRouter(query = databaseQuery) {
             const [memberAktifRes, jadwalTodayRes, bookedTodayRes, paymentStatsRes, notifRes, notifCountRes,] = await Promise.all([
                 pool.query("SELECT COUNT(*)::int AS total FROM member WHERE status = 'aktif'"),
                 pool.query(`SELECT j.id_jadwal, j.status, l.nama_lapangan, s.nama_sesi, m.status AS member_status
-           FROM jadwal_lapangan j
+           FROM jadwal j
            JOIN lapangan l ON l.id_lapangan = j.id_lapangan AND l.aktif = 1
            JOIN sesi s ON s.id_sesi = j.id_sesi
            LEFT JOIN member m ON m.id_member = j.id_member
            WHERE j.hari = $1
            ORDER BY s.jam_mulai ASC, l.id_lapangan ASC`, [todayHari]),
-                pool.query(`SELECT id_jadwal FROM pesanan WHERE tanggal_main = $1 AND status_pesanan = 'aktif'`, [todayIso]),
+                pool.query(`SELECT id_jadwal FROM pemesanan WHERE tanggal_main = $1 AND status_pesanan = 'aktif'`, [todayIso]),
                 pool.query(`SELECT
              COUNT(*) FILTER (WHERE status = 'belum_membayar')::int AS belum_membayar,
              COUNT(*) FILTER (WHERE status = 'terlambat_membayar')::int AS terlambat_membayar
@@ -288,7 +354,7 @@ export function createAdminRouter(query = databaseQuery) {
              ORDER BY CASE WHEN m.status = 'aktif' THEN 0 ELSE 1 END, m.id_member DESC`, params),
                 pool.query(`SELECT j.id_jadwal, j.id_member, j.id_lapangan, l.nama_lapangan,
                     j.id_sesi, s.nama_sesi, j.hari
-             FROM jadwal_lapangan j
+             FROM jadwal j
              JOIN lapangan l ON l.id_lapangan = j.id_lapangan
              JOIN sesi s ON s.id_sesi = j.id_sesi
              WHERE j.id_member IS NOT NULL AND j.status = 'terisi_member'
@@ -297,7 +363,7 @@ export function createAdminRouter(query = databaseQuery) {
                 pool.query('SELECT id_sesi, nama_sesi, durasi_jam::float8 AS durasi_jam FROM sesi ORDER BY jam_mulai ASC'),
                 pool.query(`SELECT j.id_jadwal, j.id_lapangan, l.nama_lapangan, j.id_sesi, s.nama_sesi,
                     j.hari, j.id_member, j.status
-             FROM jadwal_lapangan j
+             FROM jadwal j
              JOIN lapangan l ON l.id_lapangan = j.id_lapangan AND l.aktif = 1
              JOIN sesi s ON s.id_sesi = j.id_sesi
              ORDER BY l.id_lapangan ASC,
@@ -361,7 +427,7 @@ export function createAdminRouter(query = databaseQuery) {
             }
             if (slotIds.length > 0) {
                 const conflictJadwal = await client.query(`SELECT j.id_jadwal, l.nama_lapangan, j.hari, s.nama_sesi
-           FROM jadwal_lapangan j
+           FROM jadwal j
            JOIN lapangan l ON l.id_lapangan = j.id_lapangan
            JOIN sesi s ON s.id_sesi = j.id_sesi
            WHERE j.id_jadwal = ANY($1::int[]) AND j.status = 'terisi_member'`, [slotIds]);
@@ -390,7 +456,7 @@ export function createAdminRouter(query = databaseQuery) {
             ]);
             const newMember = insertRes.rows[0];
             if (slotIds.length > 0) {
-                await client.query(`UPDATE jadwal_lapangan
+                await client.query(`UPDATE jadwal
            SET id_member = $1, status = 'terisi_member'
            WHERE id_jadwal = ANY($2::int[])`, [newMember.id_member, slotIds]);
             }
@@ -460,7 +526,7 @@ export function createAdminRouter(query = databaseQuery) {
                 return;
             }
             if (slotIds.length > 0) {
-                const conflictJadwal = await client.query(`SELECT id_jadwal FROM jadwal_lapangan
+                const conflictJadwal = await client.query(`SELECT id_jadwal FROM jadwal
            WHERE id_jadwal = ANY($1::int[])
              AND status = 'terisi_member'
              AND (id_member IS NULL OR id_member <> $2)`, [slotIds, idMember]);
@@ -492,9 +558,9 @@ export function createAdminRouter(query = databaseQuery) {
                 idMember,
             ]);
             // Lepas jadwal lama member lalu pasang jadwal baru
-            await client.query(`UPDATE jadwal_lapangan SET id_member = NULL, status = 'kosong' WHERE id_member = $1`, [idMember]);
+            await client.query(`UPDATE jadwal SET id_member = NULL, status = 'kosong' WHERE id_member = $1`, [idMember]);
             if (slotIds.length > 0) {
-                await client.query(`UPDATE jadwal_lapangan SET id_member = $1, status = 'terisi_member' WHERE id_jadwal = ANY($2::int[])`, [idMember, slotIds]);
+                await client.query(`UPDATE jadwal SET id_member = $1, status = 'terisi_member' WHERE id_jadwal = ANY($2::int[])`, [idMember, slotIds]);
             }
             await client.query('COMMIT');
             response.json({ member: updateRes.rows[0] });
@@ -528,7 +594,7 @@ export function createAdminRouter(query = databaseQuery) {
             }
             if (status === 'nonaktif') {
                 // Lepas slot jadwal tetap saat member dinonaktifkan, riwayat pembayaran tetap dipertahankan
-                await client.query(`UPDATE jadwal_lapangan SET id_member = NULL, status = 'kosong' WHERE id_member = $1`, [idMember]);
+                await client.query(`UPDATE jadwal SET id_member = NULL, status = 'kosong' WHERE id_member = $1`, [idMember]);
             }
             await client.query('COMMIT');
             response.json({ member: updateRes.rows[0] });
@@ -549,9 +615,7 @@ export function createAdminRouter(query = databaseQuery) {
             : '2026-11-02';
         const weekEnd = addDaysIso(weekStart, 6);
         try {
-            await pool.query(`UPDATE pembayaran
-         SET status = 'expired'
-         WHERE status = 'pending' AND kedaluwarsa_pada < CURRENT_TIMESTAMP`);
+            await syncExpiredPendingPaymentsWithGateway();
             const [lapanganRes, sesiRes, jadwalRes, pendingRes, bookedRes, membersRes, memberPayRes] = await Promise.all([
                 pool.query('SELECT id_lapangan, kode, nama_lapangan FROM lapangan WHERE aktif = 1 ORDER BY id_lapangan ASC'),
                 pool.query('SELECT id_sesi, nama_sesi, durasi_jam::float8 AS durasi_jam FROM sesi ORDER BY jam_mulai ASC'),
@@ -559,7 +623,7 @@ export function createAdminRouter(query = databaseQuery) {
                     s.durasi_jam::float8 AS durasi_jam,
                     j.hari, j.id_member, j.status, j.catatan,
                     m.nama_member, m.nama_penanggung_jawab, m.kontak AS member_kontak, m.status AS member_status
-             FROM jadwal_lapangan j
+             FROM jadwal j
              JOIN lapangan l ON l.id_lapangan = j.id_lapangan AND l.aktif = 1
              JOIN sesi s ON s.id_sesi = j.id_sesi
              LEFT JOIN member m ON m.id_member = j.id_member`),
@@ -571,7 +635,7 @@ export function createAdminRouter(query = databaseQuery) {
                     TO_CHAR(pm.tanggal_main, 'YYYY-MM-DD') AS tanggal_main,
                     pm.nama_pemesan, pm.no_whatsapp, pm.status_pesanan, pm.status_pembayaran,
                     pb.nominal::float8 AS nominal
-             FROM pesanan pm
+             FROM pemesanan pm
              JOIN pembayaran pb ON pb.id_pembayaran = pm.id_pembayaran
              WHERE pm.status_pesanan = 'aktif' AND pm.tanggal_main BETWEEN $1 AND $2`, [weekStart, weekEnd]),
                 pool.query(`SELECT id_member, nama_member, status FROM member WHERE status = 'aktif' ORDER BY nama_member ASC`),
@@ -694,9 +758,9 @@ export function createAdminRouter(query = databaseQuery) {
         }
         const client = await pool.connect();
         try {
+            await syncExpiredPendingPaymentsWithGateway();
             await client.query('BEGIN');
-            await client.query(`UPDATE pembayaran SET status = 'expired' WHERE status = 'pending' AND kedaluwarsa_pada < CURRENT_TIMESTAMP`);
-            const slotRes = await client.query('SELECT id_jadwal FROM jadwal_lapangan WHERE id_jadwal = $1 FOR UPDATE', [
+            const slotRes = await client.query('SELECT id_jadwal FROM jadwal WHERE id_jadwal = $1 FOR UPDATE', [
                 idJadwal,
             ]);
             if (slotRes.rows.length === 0) {
@@ -708,7 +772,7 @@ export function createAdminRouter(query = databaseQuery) {
                 const targetDateFilter = tanggal_main ? 'AND tanggal_main = $2' : 'AND tanggal_main >= CURRENT_DATE';
                 const filterParams = tanggal_main ? [idJadwal, tanggal_main] : [idJadwal];
                 const [bookedCheck, pendingCheck] = await Promise.all([
-                    client.query(`SELECT id_pemesanan FROM pesanan WHERE id_jadwal = $1 AND status_pesanan = 'aktif' ${targetDateFilter} LIMIT 1`, filterParams),
+                    client.query(`SELECT id_pemesanan FROM pemesanan WHERE id_jadwal = $1 AND status_pesanan = 'aktif' ${targetDateFilter} LIMIT 1`, filterParams),
                     client.query(`SELECT id_pembayaran FROM pembayaran WHERE id_jadwal = $1 AND status = 'pending' ${targetDateFilter} LIMIT 1`, filterParams),
                 ]);
                 if (bookedCheck.rows.length > 0 || pendingCheck.rows.length > 0) {
@@ -719,7 +783,7 @@ export function createAdminRouter(query = databaseQuery) {
                     return;
                 }
             }
-            const updated = await client.query(`UPDATE jadwal_lapangan
+            const updated = await client.query(`UPDATE jadwal
          SET status = $1,
              id_member = $2,
              catatan = $3
@@ -753,7 +817,7 @@ export function createAdminRouter(query = databaseQuery) {
             return;
         }
         try {
-            const result = await pool.query(`UPDATE pesanan
+            const result = await pool.query(`UPDATE pemesanan
          SET status_pesanan = 'dibatalkan',
              dibatalkan_pada = CURRENT_TIMESTAMP,
              catatan_pembatalan = $1
@@ -770,6 +834,89 @@ export function createAdminRouter(query = databaseQuery) {
             response.status(500).json({ error: 'Gagal membatalkan pemesanan.' });
         }
     });
+    // GET /api/admin/pembayaran-member/:id/bukti — bukti privat untuk transaksi member
+    router.get('/pembayaran-member/:id/bukti', async (request, response) => {
+        const idPembayaranMember = Number(request.params.id);
+        if (!Number.isInteger(idPembayaranMember) || idPembayaranMember <= 0) {
+            response.status(400).json({ error: 'ID pembayaran member tidak valid.' });
+            return;
+        }
+        try {
+            const result = await pool.query(`SELECT bukti_pembayaran
+         FROM pembayaran_member
+         WHERE id_pembayaran_member = $1`, [idPembayaranMember]);
+            const filename = getStoredMemberPaymentProofFilename(result.rows[0]?.bukti_pembayaran ?? null);
+            if (!filename) {
+                response.status(404).json({ error: 'Bukti gambar pembayaran tidak ditemukan.' });
+                return;
+            }
+            const image = await readFile(join(MEMBER_PAYMENT_PROOF_DIRECTORY, filename));
+            const mimeType = filename.endsWith('.png') ? 'image/png' : 'image/jpeg';
+            response.setHeader('Cache-Control', 'private, no-store');
+            response.setHeader('X-Content-Type-Options', 'nosniff');
+            response.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+            response.type(mimeType).send(image);
+        }
+        catch (error) {
+            if (error.code === 'ENOENT') {
+                response.status(404).json({ error: 'File bukti pembayaran tidak tersedia.' });
+                return;
+            }
+            console.error('Error GET /api/admin/pembayaran-member/:id/bukti:', error);
+            response.status(500).json({ error: 'Gagal membuka bukti pembayaran member.' });
+        }
+    });
+    // PUT /api/admin/pembayaran-member/:id/bukti — validasi dan simpan gambar bukti
+    router.put('/pembayaran-member/:id/bukti', raw({ type: '*/*', limit: MEMBER_PAYMENT_PROOF_MAX_BYTES }), async (request, response) => {
+        const idPembayaranMember = Number(request.params.id);
+        if (!Number.isInteger(idPembayaranMember) || idPembayaranMember <= 0) {
+            response.status(400).json({ error: 'ID pembayaran member tidak valid.' });
+            return;
+        }
+        if (!Buffer.isBuffer(request.body)) {
+            response.status(400).json({ error: 'File bukti pembayaran harus disertakan.' });
+            return;
+        }
+        const format = validateMemberPaymentProof(request.get('content-type') ?? '', request.body);
+        if (!format) {
+            response.status(415).json({
+                error: 'File harus berupa gambar JPG, JPEG, atau PNG berukuran maksimal 5 MiB.',
+            });
+            return;
+        }
+        let filename = null;
+        try {
+            const existing = await pool.query(`SELECT bukti_pembayaran
+           FROM pembayaran_member
+           WHERE id_pembayaran_member = $1`, [idPembayaranMember]);
+            if (existing.rows.length === 0) {
+                response.status(404).json({ error: 'Data pembayaran member tidak ditemukan.' });
+                return;
+            }
+            filename = `proof-${randomUUID()}.${format.extension}`;
+            const reference = `${MEMBER_PAYMENT_PROOF_REFERENCE_PREFIX}${filename}`;
+            await mkdir(MEMBER_PAYMENT_PROOF_DIRECTORY, { recursive: true });
+            await writeFile(join(MEMBER_PAYMENT_PROOF_DIRECTORY, filename), request.body, { flag: 'wx', mode: 0o600 });
+            const updated = await pool.query(`UPDATE pembayaran_member
+           SET bukti_pembayaran = $1
+           WHERE id_pembayaran_member = $2
+           RETURNING id_pembayaran_member, bukti_pembayaran`, [reference, idPembayaranMember]);
+            if (updated.rows.length === 0) {
+                await unlink(join(MEMBER_PAYMENT_PROOF_DIRECTORY, filename));
+                response.status(404).json({ error: 'Data pembayaran member tidak ditemukan.' });
+                return;
+            }
+            await removeStoredMemberPaymentProof(existing.rows[0].bukti_pembayaran ?? null);
+            response.json({ bukti_pembayaran: reference });
+        }
+        catch (error) {
+            if (filename) {
+                await removeStoredMemberPaymentProof(`${MEMBER_PAYMENT_PROOF_REFERENCE_PREFIX}${filename}`);
+            }
+            console.error('Error PUT /api/admin/pembayaran-member/:id/bukti:', error);
+            response.status(500).json({ error: 'Gagal menyimpan bukti pembayaran member.' });
+        }
+    }, memberPaymentProofBodyErrorHandler);
     // GET /api/admin/pembayaran-member
     router.get('/pembayaran-member', async (request, response) => {
         const q = typeof request.query.q === 'string' ? request.query.q.trim() : '';
@@ -784,7 +931,7 @@ export function createAdminRouter(query = databaseQuery) {
                 TO_CHAR(tanggal_bayar, 'YYYY-MM-DD') AS tanggal_bayar,
                 status
          FROM pembayaran_member
-         ORDER BY periode DESC, id_pembayaran_member DESC`);
+         ORDER BY tanggal_bayar DESC NULLS LAST, periode DESC, id_pembayaran_member DESC`);
             const historyByMember = new Map();
             for (const h of allHistoryRes.rows) {
                 const list = historyByMember.get(h.id_member) || [];
@@ -841,7 +988,7 @@ export function createAdminRouter(query = databaseQuery) {
             ]);
             const items = itemsRes.rows.map((item) => ({
                 ...item,
-                riwayat: (historyByMember.get(item.id_member) || []).slice(0, 5),
+                riwayat: selectRecentMemberPaymentHistory(historyByMember.get(item.id_member) || [], item),
             }));
             response.json({
                 summary: summaryRes.rows[0] || {

@@ -185,3 +185,43 @@ export async function updateAdminPembayaranMember(
     body: JSON.stringify(payload),
   });
 }
+
+export async function uploadAdminPembayaranMemberProof(
+  idPembayaranMember: number,
+  file: File,
+): Promise<string> {
+  const extension = file.name.split('.').pop()?.toLowerCase();
+  const contentType =
+    extension === 'png'
+      ? 'image/png'
+      : extension === 'jpg' || extension === 'jpeg'
+        ? 'image/jpeg'
+        : '';
+  if (!contentType) {
+    throw new Error('Format bukti harus JPG, JPEG, atau PNG.');
+  }
+
+  const response = await fetch(
+    `/api/admin/pembayaran-member/${idPembayaranMember}/bukti`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': contentType },
+      body: file,
+    },
+  );
+  if (!response.ok) {
+    throw new Error(await getErrorMessage(response));
+  }
+  const data = (await response.json()) as { bukti_pembayaran: string };
+  return data.bukti_pembayaran;
+}
+
+export function isUploadedAdminPembayaranMemberProof(
+  reference: string | null,
+): boolean {
+  return /^bta-upload:proof-[a-f0-9-]{36}\.(?:png|jpg)$/i.test(reference ?? '');
+}
+
+export function getAdminPembayaranMemberProofUrl(idPembayaranMember: number): string {
+  return `/api/admin/pembayaran-member/${idPembayaranMember}/bukti`;
+}
