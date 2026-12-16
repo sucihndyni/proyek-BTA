@@ -1,0 +1,611 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { X } from 'lucide-react';
+import { AdminToast, type AdminToastState } from '../../components/admin/AdminToast';
+import {
+  cancelAdminVisitBooking,
+  fetchAdminJadwal,
+  saveAdminJadwalSlot,
+} from '../../services/adminApi';
+import type { AdminJadwalResponse, AdminJadwalSlot } from '../../types/admin';
+import type { HariKey } from '../../types/public';
+import {
+  HARI_LIST,
+  addDaysIso,
+  formatFullDateId,
+  formatRupiah,
+  formatWeekRangeLabel,
+  getMondayOfWeek,
+} from '../../utils/dateFormat';
+
+export const AdminJadwalPage: React.FC = () => {
+  const [weekStart, setWeekStart] = useState<string>(() => getMondayOfWeek('2026-11-02'));
+  const [data, setData] = useState<AdminJadwalResponse | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [toast, setToast] = useState<AdminToastState | null>(null);
+
+  // Selected slot drawer state
+  const [selectedSlot, setSelectedSlot] = useState<AdminJadwalSlot | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState<number | ''>('');
+  const [slotNote, setSlotNote] = useState('');
+  const [drawerError, setDrawerError] = useState('');
+  const [isSavingSlot, setIsSavingSlot] = useState(false);
+
+  // Cancel visit booking modal state
+  const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState('');
+  const [isCancelling, setIsCancelling] = useState(false);
+
+  const loadJadwal = useCallback(async (targetWeekStart = weekStart) => {
+    setIsLoading(true);
+    setErrorMessage('');
+    try {
+      const response = await fetchAdminJadwal(targetWeekStart);
+      setData(response);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Gagal memuat jadwal penyewaan.',
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [weekStart]);
+
+  useEffect(() => {
+    void loadJadwal(weekStart);
+  }, [weekStart, loadJadwal]);
+
+  const slotLookup = useMemo(() => {
+    const map = new Map<string, AdminJadwalSlot>();
+    for (const slot of data?.slots ?? []) {
+      map.set(`${slot.id_lapangan}:${slot.id_sesi}:${slot.hari}`, slot);
+    }
+    return map;
+  }, [data]);
+
+  const openSlotDrawer = (slot: AdminJadwalSlot) => {
+    setSelectedSlot(slot);
+    setSelectedMemberId(slot.id_member ?? '');
+    setSlotNote(slot.catatan ?? '');
+    setDrawerError('');
+    setShowCancelModal(false);
+    setCancelReason('');
+    setCancelError('');
+  };
+
+  const closeDrawer = () => {
+    setSelectedSlot(null);
+    setDrawerError('');
+    setShowCancelModal(false);
+  };
+
+  const handleSaveMemberSlot = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedSlot) return;
+    setDrawerError('');
+
+    if (!selectedMemberId) {
+      setDrawerError('Pilih member terlebih dahulu.');
+      return;
+    }
+
+    setIsSavingSlot(true);
+    try {
+      await saveAdminJadwalSlot(selectedSlot.id_jadwal, {
+        status: 'terisi_member',
+        id_member: Number(selectedMemberId),
+        catatan: slotNote.trim() || null,
+        tanggal_main: selectedSlot.tanggal_main,
+      });
+      setToast({
+        type: 'success',
+        message:
+          selectedSlot.display_status === 'tersedia'
+            ? 'Slot jadwal member berhasil ditambahkan.'
+            : 'Slot jadwal member berhasil diperbarui.',
+      });
+      closeDrawer();
+      await loadJadwal(weekStart);
+    } catch (error) {
+      setDrawerError(
+        error instanceof Error ? error.message : 'Gagal menyimpan slot jadwal.',
+      );
+    } finally {
+      setIsSavingSlot(false);
+    }
+  };
+
+  const handleClearMemberSlot = async () => {
+    if (!selectedSlot) return;
+    setDrawerError('');
+    setIsSavingSlot(true);
+    try {
+      await saveAdminJadwalSlot(selectedSlot.id_jadwal, {
+        status: 'kosong',
+        id_member: null,
+        catatan: null,
+        tanggal_main: selectedSlot.tanggal_main,
+      });
+      setToast({ type: 'success', message: 'Slot jadwal berhasil dikosongkan.' });
+      closeDrawer();
+      await loadJadwal(weekStart);
+    } catch (error) {
+      setDrawerError(
+        error instanceof Error ? error.message : 'Gagal mengosongkan slot jadwal.',
+      );
+    } finally {
+      setIsSavingSlot(false);
+    }
+  };
+
+  const handleConfirmCancelVisit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedSlot?.pemesanan) return;
+    setCancelError('');
+
+    if (!cancelReason.trim()) {
+      setCancelError('Catatan pembatalan wajib diisi.');
+      return;
+    }
+
+    setIsCancelling(true);
+    try {
+      await cancelAdminVisitBooking(
+        selectedSlot.pemesanan.id_pemesanan,
+        cancelReason.trim(),
+      );
+      setToast({ type: 'success', message: 'Pemesanan visit berhasil dibatalkan.' });
+      closeDrawer();
+      await loadJadwal(weekStart);
+    } catch (error) {
+      setCancelError(
+        error instanceof Error ? error.message : 'Gagal membatalkan pemesanan.',
+      );
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
+  return (
+    <div className="mx-auto flex max-w-[1136px] flex-col gap-[20px]">
+      <AdminToast toast={toast} onClose={() => setToast(null)} />
+
+      <div>
+        <h1 className="m-0 text-[26px] font-semibold leading-[1.2] tracking-[-0.02em] text-[var(--color-ink)] md:text-[28px]">
+          Jadwal Penyewaan Lapangan
+        </h1>
+        <p className="mt-2 mb-0 text-[14px] text-[var(--color-muted)]">
+          Pantau ketersediaan lapangan dan kelola pemesanan setiap minggu.
+        </p>
+      </div>
+
+      {/* Week Navigation & Right Court Identity (Figma 365:12796) */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center gap-[12px] md:gap-[16px]">
+          <button
+            type="button"
+            aria-label="Minggu sebelumnya"
+            onClick={() => setWeekStart((prev) => addDaysIso(prev, -7))}
+            className="flex size-[48px] shrink-0 cursor-pointer items-center justify-center rounded-[24px] border border-[var(--color-border)] bg-white transition-colors hover:bg-[var(--color-green-bg)]/40"
+          >
+            <img
+              src="/assets/icon-chevron.svg"
+              alt=""
+              width={24}
+              height={24}
+              className="rotate-90"
+            />
+          </button>
+
+          <div className="flex h-[48px] items-center rounded-[24px] border border-[var(--color-border)] bg-white px-[20px] text-[14px] font-semibold leading-[20px] text-[var(--color-deep)]">
+            {formatWeekRangeLabel(weekStart)}
+          </div>
+
+          <button
+            type="button"
+            aria-label="Minggu berikutnya"
+            onClick={() => setWeekStart((prev) => addDaysIso(prev, 7))}
+            className="flex size-[48px] shrink-0 cursor-pointer items-center justify-center rounded-[24px] border border-[var(--color-border)] bg-white transition-colors hover:bg-[var(--color-green-bg)]/40"
+          >
+            <img
+              src="/assets/icon-chevron.svg"
+              alt=""
+              width={24}
+              height={24}
+              className="-rotate-90"
+            />
+          </button>
+        </div>
+
+        <p className="m-0 text-[13px] font-medium text-[var(--color-muted)]">
+          LAPANGAN 1 · LAPANGAN 2 · LAPANGAN 3
+        </p>
+      </div>
+
+      {errorMessage && (
+        <div className="rounded-[12px] border border-[#f5c2c0] bg-[#fdecea] px-5 py-4 text-[14px] text-[#b42318]">
+          {errorMessage}
+        </div>
+      )}
+
+      {/* Official BTA Weekly Matrix (Figma 438:6878) */}
+      <div className="flex flex-col gap-[24px]">
+        {isLoading ? (
+          [1, 2, 3].map((item) => (
+            <div key={item} className="h-[428px] animate-pulse rounded-[24px] bg-white/70" />
+          ))
+        ) : (
+          (data?.lapangan ?? []).map((court) => (
+            <section
+              key={court.id_lapangan}
+              className="flex flex-col gap-[8px] rounded-[24px] bg-white p-[12px] md:p-[16px]"
+            >
+              <h2 className="m-0 px-[4px] pt-[4px] text-[14px] font-semibold leading-[20px] text-[var(--color-ink)]">
+                {court.nama_lapangan}
+              </h2>
+
+              <div className="overflow-x-auto">
+                <div className="flex min-w-[820px] flex-col gap-[4px]">
+                  {/* Column Headers */}
+                  <div className="flex h-[32px] items-center text-[12px] leading-[16px] text-[var(--color-ink)]">
+                    <div className="w-[112px] shrink-0 px-[4px]">Waktu</div>
+                    {HARI_LIST.map((h) => (
+                      <div key={h.key} className="flex-1 text-center font-normal">
+                        {h.label}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Session Rows */}
+                  {(data?.sesi ?? []).map((sesi) => (
+                    <div key={sesi.id_sesi} className="flex h-[80px] items-center gap-[4px]">
+                      <div className="w-[112px] shrink-0 px-[4px] text-[12px] leading-[16px] text-[var(--color-ink)]">
+                        <p className="m-0">{sesi.nama_sesi}</p>
+                        <p className="m-0 text-[var(--color-muted)]">
+                          {Number(sesi.durasi_jam)} jam
+                        </p>
+                      </div>
+
+                      {HARI_LIST.map((h) => {
+                        const slot = slotLookup.get(
+                          `${court.id_lapangan}:${sesi.id_sesi}:${h.key as HariKey}`,
+                        );
+                        if (!slot) {
+                          return <div key={h.key} className="h-[80px] flex-1" />;
+                        }
+
+                        let cellClasses =
+                          'bg-[var(--color-available-bg)] text-[var(--color-available)] hover:brightness-95';
+                        if (slot.display_status === 'terisi_member') {
+                          cellClasses =
+                            'bg-[var(--color-occupied-bg)] text-[var(--color-occupied)] hover:brightness-95';
+                        } else if (slot.display_status === 'terisi_visit') {
+                          cellClasses =
+                            'bg-[#dde8f2] text-[#2c4a6b] hover:brightness-95';
+                        } else if (slot.display_status === 'menunggu_pembayaran') {
+                          cellClasses =
+                            'bg-[var(--color-amber-bg)] text-[var(--color-amber)] hover:brightness-95';
+                        }
+
+                        return (
+                          <button
+                            key={h.key}
+                            type="button"
+                            onClick={() => openSlotDrawer(slot)}
+                            className={`flex h-[80px] flex-1 cursor-pointer flex-col items-center justify-center gap-[8px] rounded-[12px] p-[8px] text-center text-[12px] leading-[16px] transition-all ${cellClasses}`}
+                          >
+                            <span className="w-full truncate font-medium">
+                              {slot.label_nama}
+                            </span>
+                            <span className="w-full truncate">
+                              {slot.label_keterangan}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          ))
+        )}
+      </div>
+
+      {/* Legend Bottom (Figma 365:12803) */}
+      <p className="m-0 text-[12px] leading-[16px] text-[var(--color-muted)]">
+        SLOT · Tersedia &nbsp;|&nbsp; Member · Jadwal tetap &nbsp;|&nbsp; Visit · Pemesanan lunas &nbsp;|&nbsp; MENUNGGU · Pembayaran QRIS
+      </p>
+
+      {/* Side Drawer */}
+      {selectedSlot && (
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-[#0d1914]/45"
+          onClick={closeDrawer}
+        >
+          <aside
+            onClick={(e) => e.stopPropagation()}
+            className="flex h-full w-full max-w-[402px] flex-col bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#dde1d8] px-6 py-5">
+              <h2 className="m-0 text-[18px] font-semibold text-[#14231c]">
+                {selectedSlot.display_status === 'tersedia' && 'Tambah Slot'}
+                {selectedSlot.display_status === 'terisi_member' && 'Ubah Slot'}
+                {selectedSlot.display_status === 'terisi_visit' &&
+                  'Detail Pemesanan · Visit'}
+                {selectedSlot.display_status === 'menunggu_pembayaran' &&
+                  'Menunggu Pembayaran'}
+              </h2>
+              <button
+                type="button"
+                aria-label="Tutup panel"
+                onClick={closeDrawer}
+                className="flex h-9 w-9 items-center justify-center rounded-[10px] text-[#566359] hover:bg-[#f4f5f1]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-6 py-5">
+              {/* Konteks Slot */}
+              <div className="rounded-[12px] border border-[#dde1d8] bg-[#f4f5f1] p-4">
+                <p className="m-0 text-[14px] font-semibold text-[#14231c]">
+                  {selectedSlot.nama_lapangan}
+                </p>
+                <p className="mt-1 mb-0 text-[13px] text-[#566359]">
+                  {formatFullDateId(selectedSlot.tanggal_main)} · {selectedSlot.nama_sesi}
+                </p>
+              </div>
+
+              {(selectedSlot.display_status === 'tersedia' ||
+                selectedSlot.display_status === 'terisi_member') && (
+                <form
+                  id="slot-member-form"
+                  onSubmit={(e) => void handleSaveMemberSlot(e)}
+                  className="mt-5 space-y-4"
+                >
+                  {drawerError && (
+                    <div
+                      role="alert"
+                      className="rounded-[10px] border border-[#f5c2c0] bg-[#fdecea] px-4 py-3 text-[13px] text-[#b42318]"
+                    >
+                      {drawerError}
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[14px] font-medium text-[#14231c]">
+                      Member
+                    </label>
+                    <select
+                      value={selectedMemberId}
+                      onChange={(e) =>
+                        setSelectedMemberId(e.target.value ? Number(e.target.value) : '')
+                      }
+                      className="mt-1.5 h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-3.5 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none"
+                    >
+                      <option value="">Pilih member aktif</option>
+                      {(data?.members ?? []).map((member) => (
+                        <option key={member.id_member} value={member.id_member}>
+                          {member.nama_member}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[14px] font-medium text-[#14231c]">
+                      Catatan (opsional)
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={slotNote}
+                      onChange={(e) => setSlotNote(e.target.value)}
+                      placeholder="Tambahkan catatan jadwal rutin jika diperlukan"
+                      className="mt-1.5 w-full rounded-[10px] border border-[#dde1d8] bg-white p-3.5 text-[14px] text-[#14231c] placeholder:text-[#868e87] focus:border-[#1f4d36] focus:outline-none"
+                    />
+                  </div>
+                </form>
+              )}
+
+              {selectedSlot.display_status === 'terisi_visit' &&
+                selectedSlot.pemesanan && (
+                  <div className="mt-5 space-y-4">
+                    <div className="space-y-3 rounded-[12px] border border-[#dde1d8] p-4">
+                      <div>
+                        <p className="m-0 text-[12px] text-[#566359]">Kode pemesanan</p>
+                        <p className="mt-0.5 mb-0 text-[14px] font-semibold text-[#14231c]">
+                          {selectedSlot.pemesanan.kode_pemesanan}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="m-0 text-[12px] text-[#566359]">Nama pemesan</p>
+                        <p className="mt-0.5 mb-0 text-[14px] font-medium text-[#14231c]">
+                          {selectedSlot.pemesanan.nama_pemesan}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="m-0 text-[12px] text-[#566359]">Nomor WhatsApp</p>
+                        <p className="mt-0.5 mb-0 text-[14px] text-[#14231c]">
+                          {selectedSlot.pemesanan.no_whatsapp}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="m-0 text-[12px] text-[#566359]">Tanggal main</p>
+                        <p className="mt-0.5 mb-0 text-[14px] text-[#14231c]">
+                          {formatFullDateId(selectedSlot.pemesanan.tanggal_main)}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="m-0 text-[12px] text-[#566359]">Nominal</p>
+                        <p className="mt-0.5 mb-0 text-[14px] font-semibold text-[#14231c]">
+                          {formatRupiah(selectedSlot.pemesanan.nominal)}
+                        </p>
+                      </div>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="text-[12px] text-[#566359]">Status pembayaran</span>
+                        <span className="rounded-[8px] bg-[#ddf1e4] px-2.5 py-0.5 text-[12px] font-medium text-[#1b6b3a]">
+                          Lunas
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-[12px] text-[#566359]">Metode pembayaran</span>
+                        <span className="text-[13px] font-semibold text-[#14231c]">
+                          {selectedSlot.pemesanan.metode}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+              {selectedSlot.display_status === 'menunggu_pembayaran' &&
+                selectedSlot.pembayaran_pending && (
+                  <div className="mt-5 space-y-3 rounded-[12px] border border-[#f5d58c] bg-[#fff9ea] p-4 text-[13px] text-[#8a5a00]">
+                    <p className="m-0 font-semibold">
+                      Slot sedang ditahan sementara untuk pembayaran QRIS pengunjung.
+                    </p>
+                    <p className="m-0">Order ID: {selectedSlot.pembayaran_pending.order_id}</p>
+                    <p className="m-0">Pemesan: {selectedSlot.pembayaran_pending.nama_pemesan}</p>
+                    <p className="m-0">WhatsApp: {selectedSlot.pembayaran_pending.no_whatsapp}</p>
+                  </div>
+                )}
+            </div>
+
+            {/* Drawer Footer */}
+            <div className="border-t border-[#dde1d8] px-6 py-4">
+              {(selectedSlot.display_status === 'tersedia' ||
+                selectedSlot.display_status === 'terisi_member') && (
+                <div className="flex flex-col gap-2.5">
+                  {selectedSlot.display_status === 'terisi_member' && (
+                    <button
+                      type="button"
+                      disabled={isSavingSlot}
+                      onClick={() => void handleClearMemberSlot()}
+                      className="h-[44px] w-full rounded-[10px] border border-[#f5c2c0] bg-white px-4 text-[13px] font-semibold text-[#b42318] hover:bg-[#fdecea] disabled:opacity-60"
+                    >
+                      Kosongkan Slot
+                    </button>
+                  )}
+                  <div className="flex gap-3">
+                    <button
+                      type="submit"
+                      form="slot-member-form"
+                      disabled={isSavingSlot}
+                      className="h-[48px] flex-1 rounded-[10px] bg-[#1f4d36] px-4 text-[14px] font-semibold text-white hover:bg-[#173c2a] disabled:opacity-60"
+                    >
+                      {isSavingSlot ? 'Menyimpan...' : 'Simpan'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSavingSlot}
+                      onClick={closeDrawer}
+                      className="h-[48px] flex-1 rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] font-medium text-[#14231c] hover:bg-[#f4f5f1]"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {selectedSlot.display_status === 'terisi_visit' && (
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={closeDrawer}
+                    className="h-[48px] flex-1 rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] font-medium text-[#14231c] hover:bg-[#f4f5f1]"
+                  >
+                    Tutup
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCancelReason('');
+                      setCancelError('');
+                      setShowCancelModal(true);
+                    }}
+                    className="h-[48px] flex-1 rounded-[10px] bg-[#b42318] px-4 text-[14px] font-semibold text-white hover:bg-[#931c13]"
+                  >
+                    Batalkan Pesanan
+                  </button>
+                </div>
+              )}
+
+              {selectedSlot.display_status === 'menunggu_pembayaran' && (
+                <button
+                  type="button"
+                  onClick={closeDrawer}
+                  className="h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] font-medium text-[#14231c] hover:bg-[#f4f5f1]"
+                >
+                  Tutup
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Modal Batalkan Pesanan Visit */}
+      {showCancelModal && selectedSlot?.pemesanan && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0d1914]/55 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={(e) => void handleConfirmCancelVisit(e)}
+            className="w-full max-w-[688px] rounded-[16px] border border-[#dde1d8] bg-white p-6 shadow-xl"
+          >
+            <h2 className="m-0 text-[20px] font-semibold text-[#14231c]">
+              Batalkan pesanan?
+            </h2>
+            <p className="mt-2 mb-0 text-[14px] text-[#566359]">
+              Pesanan {selectedSlot.pemesanan.kode_pemesanan} atas nama{' '}
+              <span className="font-semibold text-[#14231c]">
+                {selectedSlot.pemesanan.nama_pemesan}
+              </span>{' '}
+              akan dibatalkan. Pastikan Anda sudah menghubungi pemesan.
+            </p>
+
+            {cancelError && (
+              <div className="mt-3 rounded-[8px] border border-[#f5c2c0] bg-[#fdecea] px-3.5 py-2.5 text-[13px] text-[#b42318]">
+                {cancelError}
+              </div>
+            )}
+
+            <div className="mt-4">
+              <label className="block text-[14px] font-medium text-[#14231c]">
+                Catatan pembatalan
+              </label>
+              <textarea
+                rows={3}
+                value={cancelReason}
+                onChange={(e) => setCancelReason(e.target.value)}
+                placeholder="Tuliskan alasan pembatalan pesanan"
+                className="mt-1.5 w-full rounded-[10px] border border-[#dde1d8] bg-white p-3 text-[14px] text-[#14231c] placeholder:text-[#868e87] focus:border-[#1f4d36] focus:outline-none"
+              />
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={isCancelling}
+                onClick={() => setShowCancelModal(false)}
+                className="h-[46px] rounded-[10px] border border-[#dde1d8] bg-white px-5 text-[14px] font-medium text-[#14231c] hover:bg-[#f4f5f1]"
+              >
+                Kembali
+              </button>
+              <button
+                type="submit"
+                disabled={isCancelling}
+                className="h-[46px] rounded-[10px] bg-[#b42318] px-6 text-[14px] font-semibold text-white hover:bg-[#931c13] disabled:opacity-60"
+              >
+                {isCancelling ? 'Membatalkan...' : 'Batalkan pesanan'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

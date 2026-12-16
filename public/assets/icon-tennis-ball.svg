@@ -1,0 +1,7 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="lucide/tennis-ball">
+<rect x="0.5" y="0.5" width="23" height="23" fill="white"/>
+<rect x="0.5" y="0.5" width="23" height="23" stroke="white"/>
+<path id="Vector" d="M22 12C22 17.5228 17.5228 22 12 22M22 12C22 6.47715 17.5228 2 12 2M22 12C19.3478 12 16.8043 13.0536 14.9289 14.9289C13.0536 16.8043 12 19.3478 12 22M12 22C6.47715 22 2 17.5228 2 12M2 12C2 6.47715 6.47715 2 12 2M2 12C3.31322 12 4.61358 11.7413 5.82683 11.2388C7.04009 10.7362 8.14248 9.99965 9.07107 9.07107C9.99965 8.14248 10.7362 7.04009 11.2388 5.82683C11.7413 4.61358 12 3.31322 12 2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke="#123024"/>
+</g>
+</svg>
