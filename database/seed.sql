@@ -157,3 +157,90 @@ JOIN member m ON m.nama_member = sm.nama_member
 WHERE j.id_lapangan = l.id_lapangan
   AND j.id_sesi = s.id_sesi
   AND j.hari = sm.hari;
+
+-- Data awal tagihan iuran member (periode Oktober 2026 lunas sebagai riwayat & November 2026 campuran status)
+WITH seed_tagihan(nama_member, periode, jatuh_tempo, status, tanggal_bayar, metode_bayar, bukti_pembayaran, catatan) AS (
+    VALUES
+    -- Riwayat Oktober 2026 (lunas)
+    ('RTC', '2026-10-01'::date, '2026-10-15'::date, 'sudah_membayar', '2026-10-08'::date, 'transfer', 'TRF-20261008-RTC', 'Pembayaran iuran Oktober 2026'),
+    ('IVORY TC', '2026-10-01'::date, '2026-10-15'::date, 'sudah_membayar', '2026-10-09'::date, 'qris', 'QRIS-20261009-IVORY', 'Pembayaran iuran Oktober 2026'),
+    ('VIRGINIA TC', '2026-10-01'::date, '2026-10-15'::date, 'sudah_membayar', '2026-10-10'::date, 'transfer', 'TRF-20261010-VIRG', 'Pembayaran iuran Oktober 2026'),
+    ('GTA TENIS', '2026-10-01'::date, '2026-10-15'::date, 'sudah_membayar', '2026-10-05'::date, 'tunai', 'TUNAI-20261005-GTA', 'Pembayaran iuran Oktober 2026'),
+    ('MTC', '2026-10-01'::date, '2026-10-15'::date, 'sudah_membayar', '2026-10-07'::date, 'transfer', 'TRF-20261007-MTC', 'Pembayaran iuran Oktober 2026'),
+    ('DISPORA', '2026-10-01'::date, '2026-10-15'::date, 'sudah_membayar', '2026-10-06'::date, 'transfer', 'TRF-20261006-DISP', 'Pembayaran iuran Oktober 2026'),
+
+    -- Periode November 2026 (campuran Sudah Membayar, Belum Membayar, Terlambat Membayar)
+    ('RTC', '2026-11-01'::date, '2026-11-16'::date, 'belum_membayar', NULL::date, NULL, NULL, 'Menunggu konfirmasi transfer member'),
+    ('IVORY TC', '2026-11-01'::date, '2026-11-14'::date, 'terlambat_membayar', NULL::date, NULL, NULL, 'Perlu tindak lanjut iuran November 2026'),
+    ('VIRGINIA TC', '2026-11-01'::date, '2026-11-12'::date, 'terlambat_membayar', NULL::date, NULL, NULL, 'Melewati batas jatuh tempo November 2026'),
+    ('GTA TENIS', '2026-11-01'::date, '2026-11-18'::date, 'belum_membayar', NULL::date, NULL, NULL, NULL),
+    ('MTC', '2026-11-01'::date, '2026-11-20'::date, 'belum_membayar', NULL::date, NULL, NULL, NULL),
+    ('LAUGH & RALLY', '2026-11-01'::date, '2026-11-11'::date, 'terlambat_membayar', NULL::date, NULL, NULL, NULL),
+    ('TENNIS FAMILY', '2026-11-01'::date, '2026-11-13'::date, 'terlambat_membayar', NULL::date, NULL, NULL, NULL),
+    ('CINDY', '2026-11-01'::date, '2026-11-19'::date, 'belum_membayar', NULL::date, NULL, NULL, NULL),
+    ('CTR', '2026-11-01'::date, '2026-11-21'::date, 'belum_membayar', NULL::date, NULL, NULL, NULL),
+    ('ANGGUN', '2026-11-01'::date, '2026-11-22'::date, 'belum_membayar', NULL::date, NULL, NULL, NULL),
+    ('DISPORA', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-08'::date, 'transfer', 'TRF-20261108-DISP', 'Lunas via transfer bank'),
+    ('PLN UIP', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-05'::date, 'transfer', 'TRF-20261105-PLN', 'Lunas via transfer bank'),
+    ('PELTI', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-06'::date, 'qris', 'QRIS-20261106-PELTI', 'Lunas via QRIS'),
+    ('RONALDO PLN', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-07'::date, 'qris', 'QRIS-20261107-RND', 'Lunas via QRIS'),
+    ('HOT', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-04'::date, 'tunai', 'TUNAI-20261104-HOT', 'Dibayar tunai di kasir'),
+    ('GAS TENNIS', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-09'::date, 'transfer', 'TRF-20261109-GAS', 'Lunas via transfer bank'),
+    ('TC CHRIST EVERT', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-10'::date, 'transfer', 'TRF-20261110-TCE', NULL),
+    ('CLUB FAMILY', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-03'::date, 'qris', 'QRIS-20261103-CF', NULL),
+    ('The Court Ladies TC', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-08'::date, 'transfer', 'TRF-20261108-TCL', NULL),
+    ('TENNIS DOC', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-09'::date, 'tunai', NULL, NULL),
+    ('ATC', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-06'::date, 'transfer', NULL, NULL),
+    ('NYAMUK', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-05'::date, 'qris', NULL, NULL),
+    ('JTC', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-07'::date, 'transfer', NULL, NULL),
+    ('SERVE TENNIS', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-08'::date, 'transfer', NULL, NULL),
+    ('LAWO TENNIS CLASS', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-04'::date, 'tunai', NULL, NULL),
+    ('FTA', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-11'::date, 'transfer', NULL, NULL),
+    ('ANIS', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-06'::date, 'qris', NULL, NULL),
+    ('EXCLUSIVE', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-07'::date, 'transfer', NULL, NULL),
+    ('NISA', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-05'::date, 'qris', NULL, NULL),
+    ('LALU LIMPAT TC', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-09'::date, 'transfer', NULL, NULL),
+    ('HURU HARA', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-10'::date, 'tunai', NULL, NULL),
+    ('RAMERO FAMILY', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-08'::date, 'transfer', NULL, NULL),
+    ('NOVIHENDRI', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-04'::date, 'qris', NULL, NULL),
+    ('DAVID', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-06'::date, 'tunai', NULL, NULL),
+    ('LKTC', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-07'::date, 'transfer', NULL, NULL),
+    ('PTC', '2026-11-01'::date, '2026-11-15'::date, 'sudah_membayar', '2026-11-09'::date, 'transfer', NULL, NULL)
+)
+INSERT INTO pembayaran_member (
+    id_member, periode, nominal, jatuh_tempo, status, tanggal_bayar, metode_bayar, bukti_pembayaran, catatan
+)
+SELECT
+    m.id_member,
+    st.periode,
+    m.iuran_bulanan,
+    st.jatuh_tempo,
+    st.status,
+    st.tanggal_bayar,
+    st.metode_bayar,
+    st.bukti_pembayaran,
+    st.catatan
+FROM seed_tagihan st
+JOIN member m ON m.nama_member = st.nama_member
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM pembayaran_member pm
+    WHERE pm.id_member = m.id_member
+      AND pm.periode = st.periode
+);
+
+INSERT INTO notifikasi (id_pembayaran_member, jenis, pesan)
+SELECT
+    pm.id_pembayaran_member,
+    pm.status,
+    CASE
+        WHEN pm.status = 'terlambat_membayar' THEN 'Iuran November 2026 melewati jatuh tempo'
+        ELSE 'Iuran November 2026 belum dibayar'
+    END
+FROM pembayaran_member pm
+WHERE pm.status IN ('belum_membayar', 'terlambat_membayar')
+  AND NOT EXISTS (
+      SELECT 1
+      FROM notifikasi n
+      WHERE n.id_pembayaran_member = pm.id_pembayaran_member
+  );

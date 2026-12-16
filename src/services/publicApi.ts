@@ -51,8 +51,8 @@ export async function fetchPublicSchedule(
         return {
           ...slot,
           display_status: 'terisi_visit',
-          label_nama: 'VISIT',
-          label_keterangan: 'Terisi',
+          label_nama: confirmed.nama_pemesan.trim().toUpperCase(),
+          label_keterangan: 'Visit',
         };
       }
       const pending = localPendingHolds.get(slotKey);

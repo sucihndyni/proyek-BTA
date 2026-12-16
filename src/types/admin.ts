@@ -30,6 +30,7 @@ export interface AdminMemberScheduleSlot {
   nama_lapangan: string;
   id_sesi: number;
   nama_sesi: string;
+  durasi_jam?: number;
   hari: string;
 }
 
@@ -51,6 +52,7 @@ export interface AdminScheduleOptionSlot {
   nama_lapangan: string;
   id_sesi: number;
   nama_sesi: string;
+  durasi_jam?: number;
   hari: string;
   id_member: number | null;
   status: 'kosong' | 'terisi_member';
@@ -69,6 +71,7 @@ export interface AdminJadwalSlot {
   nama_lapangan: string;
   id_sesi: number;
   nama_sesi: string;
+  durasi_jam?: number;
   hari: string;
   tanggal_main: string;
   id_member: number | null;
@@ -77,12 +80,19 @@ export interface AdminJadwalSlot {
   display_status: 'tersedia' | 'terisi_member' | 'terisi_visit' | 'menunggu_pembayaran';
   label_nama: string;
   label_keterangan: string;
+  member_detail?: {
+    nama_penanggung_jawab: string;
+    kontak: string;
+    status_pembayaran: 'belum_membayar' | 'sudah_membayar' | 'terlambat_membayar';
+    metode_bayar: 'qris' | 'transfer' | 'tunai' | null;
+  } | null;
   pemesanan: {
     id_pemesanan: number;
     kode_pemesanan: string;
     nama_pemesan: string;
     no_whatsapp: string;
     tanggal_main: string;
+    durasi_jam?: number;
     nominal: number;
     status_pembayaran: string;
     status_pesanan: string;

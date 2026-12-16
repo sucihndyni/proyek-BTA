@@ -552,12 +552,13 @@ export function createAdminRouter(query = databaseQuery) {
             await pool.query(`UPDATE pembayaran
          SET status = 'expired'
          WHERE status = 'pending' AND kedaluwarsa_pada < CURRENT_TIMESTAMP`);
-            const [lapanganRes, sesiRes, jadwalRes, pendingRes, bookedRes, membersRes] = await Promise.all([
+            const [lapanganRes, sesiRes, jadwalRes, pendingRes, bookedRes, membersRes, memberPayRes] = await Promise.all([
                 pool.query('SELECT id_lapangan, kode, nama_lapangan FROM lapangan WHERE aktif = 1 ORDER BY id_lapangan ASC'),
                 pool.query('SELECT id_sesi, nama_sesi, durasi_jam::float8 AS durasi_jam FROM sesi ORDER BY jam_mulai ASC'),
                 pool.query(`SELECT j.id_jadwal, j.id_lapangan, l.nama_lapangan, j.id_sesi, s.nama_sesi,
+                    s.durasi_jam::float8 AS durasi_jam,
                     j.hari, j.id_member, j.status, j.catatan,
-                    m.nama_member, m.status AS member_status
+                    m.nama_member, m.nama_penanggung_jawab, m.kontak AS member_kontak, m.status AS member_status
              FROM jadwal_lapangan j
              JOIN lapangan l ON l.id_lapangan = j.id_lapangan AND l.aktif = 1
              JOIN sesi s ON s.id_sesi = j.id_sesi
@@ -574,6 +575,9 @@ export function createAdminRouter(query = databaseQuery) {
              JOIN pembayaran pb ON pb.id_pembayaran = pm.id_pembayaran
              WHERE pm.status_pesanan = 'aktif' AND pm.tanggal_main BETWEEN $1 AND $2`, [weekStart, weekEnd]),
                 pool.query(`SELECT id_member, nama_member, status FROM member WHERE status = 'aktif' ORDER BY nama_member ASC`),
+                pool.query(`SELECT DISTINCT ON (id_member) id_member, status, metode_bayar
+             FROM pembayaran_member
+             ORDER BY id_member, periode DESC, id_pembayaran_member DESC`),
             ]);
             const datesByHari = {};
             DAYS_ORDER.forEach((hari, idx) => {
@@ -586,6 +590,10 @@ export function createAdminRouter(query = databaseQuery) {
             const bookedMap = new Map();
             for (const b of bookedRes.rows) {
                 bookedMap.set(`${b.id_jadwal}:${b.tanggal_main}`, b);
+            }
+            const memberPayMap = new Map();
+            for (const mp of memberPayRes.rows) {
+                memberPayMap.set(mp.id_member, mp);
             }
             const slots = jadwalRes.rows.map((row) => {
                 const tanggalMain = datesByHari[row.hari];
@@ -602,7 +610,7 @@ export function createAdminRouter(query = databaseQuery) {
                 }
                 else if (booked) {
                     displayStatus = 'terisi_visit';
-                    labelNama = booked.nama_pemesan;
+                    labelNama = String(booked.nama_pemesan || 'VISIT').trim().toUpperCase();
                     labelKeterangan = 'Visit';
                 }
                 else if (pending) {
@@ -616,6 +624,7 @@ export function createAdminRouter(query = databaseQuery) {
                     nama_lapangan: row.nama_lapangan,
                     id_sesi: row.id_sesi,
                     nama_sesi: row.nama_sesi,
+                    durasi_jam: row.durasi_jam,
                     hari: row.hari,
                     tanggal_main: tanggalMain,
                     id_member: row.id_member,
@@ -624,6 +633,14 @@ export function createAdminRouter(query = databaseQuery) {
                     display_status: displayStatus,
                     label_nama: labelNama,
                     label_keterangan: labelKeterangan,
+                    member_detail: displayStatus === 'terisi_member' && row.id_member
+                        ? {
+                            nama_penanggung_jawab: row.nama_penanggung_jawab ?? row.nama_member,
+                            kontak: row.member_kontak ?? '-',
+                            status_pembayaran: memberPayMap.get(row.id_member)?.status ?? 'belum_membayar',
+                            metode_bayar: memberPayMap.get(row.id_member)?.metode_bayar ?? null,
+                        }
+                        : null,
                     pemesanan: booked
                         ? {
                             id_pemesanan: booked.id_pemesanan,
@@ -631,6 +648,7 @@ export function createAdminRouter(query = databaseQuery) {
                             nama_pemesan: booked.nama_pemesan,
                             no_whatsapp: booked.no_whatsapp,
                             tanggal_main: booked.tanggal_main,
+                            durasi_jam: row.durasi_jam,
                             nominal: booked.nominal,
                             status_pembayaran: 'Lunas',
                             status_pesanan: 'Aktif',

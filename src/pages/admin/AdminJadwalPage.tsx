@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { AdminToast, type AdminToastState } from '../../components/admin/AdminToast';
 import {
   cancelAdminVisitBooking,
@@ -12,10 +12,41 @@ import {
   HARI_LIST,
   addDaysIso,
   formatFullDateId,
-  formatRupiah,
-  formatWeekRangeLabel,
   getMondayOfWeek,
 } from '../../utils/dateFormat';
+
+const SHORT_BULAN_ID = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+
+function formatShortWeekRange(weekStart: string): string {
+  const [y1, m1, d1] = weekStart.split('-').map(Number);
+  const weekEnd = addDaysIso(weekStart, 6);
+  const [y2, m2, d2] = weekEnd.split('-').map(Number);
+  if (y1 === y2 && m1 === m2) {
+    return `${d1}–${d2} ${SHORT_BULAN_ID[(m1 || 1) - 1]} ${y1}`;
+  }
+  if (y1 === y2) {
+    return `${d1} ${SHORT_BULAN_ID[(m1 || 1) - 1]} – ${d2} ${SHORT_BULAN_ID[(m2 || 1) - 1]} ${y1}`;
+  }
+  return `${d1} ${SHORT_BULAN_ID[(m1 || 1) - 1]} ${y1} – ${d2} ${SHORT_BULAN_ID[(m2 || 1) - 1]} ${y2}`;
+}
+
+function getHariTitle(hari: HariKey): string {
+  const item = HARI_LIST.find((h) => h.key === hari);
+  return item?.short ?? hari;
+}
 
 export const AdminJadwalPage: React.FC = () => {
   const [weekStart, setWeekStart] = useState<string>(() => getMondayOfWeek('2026-11-02'));
@@ -26,6 +57,7 @@ export const AdminJadwalPage: React.FC = () => {
 
   // Selected slot drawer state
   const [selectedSlot, setSelectedSlot] = useState<AdminJadwalSlot | null>(null);
+  const [isEditingMemberSlot, setIsEditingMemberSlot] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<number | ''>('');
   const [slotNote, setSlotNote] = useState('');
   const [drawerError, setDrawerError] = useState('');
@@ -66,6 +98,7 @@ export const AdminJadwalPage: React.FC = () => {
 
   const openSlotDrawer = (slot: AdminJadwalSlot) => {
     setSelectedSlot(slot);
+    setIsEditingMemberSlot(slot.display_status === 'tersedia');
     setSelectedMemberId(slot.id_member ?? '');
     setSlotNote(slot.catatan ?? '');
     setDrawerError('');
@@ -76,6 +109,7 @@ export const AdminJadwalPage: React.FC = () => {
 
   const closeDrawer = () => {
     setSelectedSlot(null);
+    setIsEditingMemberSlot(false);
     setDrawerError('');
     setShowCancelModal(false);
   };
@@ -180,47 +214,29 @@ export const AdminJadwalPage: React.FC = () => {
         </p>
       </div>
 
-      {/* Week Navigation & Right Court Identity (Figma 365:12796) */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-center gap-[12px] md:gap-[16px]">
-          <button
-            type="button"
-            aria-label="Minggu sebelumnya"
-            onClick={() => setWeekStart((prev) => addDaysIso(prev, -7))}
-            className="flex size-[48px] shrink-0 cursor-pointer items-center justify-center rounded-[24px] border border-[var(--color-border)] bg-white transition-colors hover:bg-[var(--color-green-bg)]/40"
-          >
-            <img
-              src="/assets/icon-chevron.svg"
-              alt=""
-              width={24}
-              height={24}
-              className="rotate-90"
-            />
-          </button>
+      {/* Week Navigation (Figma 365:12789) */}
+      <div className="flex items-center gap-4">
+        <button
+          type="button"
+          aria-label="Minggu sebelumnya"
+          onClick={() => setWeekStart((prev) => addDaysIso(prev, -7))}
+          className="flex size-[44px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] border border-[#dde1d8] bg-white text-[#14231c] transition-colors hover:bg-[#f4f5f1]"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </button>
 
-          <div className="flex h-[48px] items-center rounded-[24px] border border-[var(--color-border)] bg-white px-[20px] text-[14px] font-semibold leading-[20px] text-[var(--color-deep)]">
-            {formatWeekRangeLabel(weekStart)}
-          </div>
+        <span className="px-2 text-[14px] font-semibold leading-[20px] text-[#14231c]">
+          {formatShortWeekRange(weekStart)}
+        </span>
 
-          <button
-            type="button"
-            aria-label="Minggu berikutnya"
-            onClick={() => setWeekStart((prev) => addDaysIso(prev, 7))}
-            className="flex size-[48px] shrink-0 cursor-pointer items-center justify-center rounded-[24px] border border-[var(--color-border)] bg-white transition-colors hover:bg-[var(--color-green-bg)]/40"
-          >
-            <img
-              src="/assets/icon-chevron.svg"
-              alt=""
-              width={24}
-              height={24}
-              className="-rotate-90"
-            />
-          </button>
-        </div>
-
-        <p className="m-0 text-[13px] font-medium text-[var(--color-muted)]">
-          LAPANGAN 1 · LAPANGAN 2 · LAPANGAN 3
-        </p>
+        <button
+          type="button"
+          aria-label="Minggu berikutnya"
+          onClick={() => setWeekStart((prev) => addDaysIso(prev, 7))}
+          className="flex size-[44px] shrink-0 cursor-pointer items-center justify-center rounded-[12px] border border-[#dde1d8] bg-white text-[#14231c] transition-colors hover:bg-[#f4f5f1]"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </button>
       </div>
 
       {errorMessage && (
@@ -275,14 +291,20 @@ export const AdminJadwalPage: React.FC = () => {
                           return <div key={h.key} className="h-[80px] flex-1" />;
                         }
 
+                        const isSelected =
+                          selectedSlot?.id_jadwal === slot.id_jadwal &&
+                          selectedSlot?.tanggal_main === slot.tanggal_main;
+
                         let cellClasses =
                           'bg-[var(--color-available-bg)] text-[var(--color-available)] hover:brightness-95';
-                        if (slot.display_status === 'terisi_member') {
+                        if (isSelected) {
+                          cellClasses = 'bg-[var(--color-deep)] text-white';
+                        } else if (slot.display_status === 'terisi_member') {
                           cellClasses =
                             'bg-[var(--color-occupied-bg)] text-[var(--color-occupied)] hover:brightness-95';
                         } else if (slot.display_status === 'terisi_visit') {
                           cellClasses =
-                            'bg-[#dde8f2] text-[#2c4a6b] hover:brightness-95';
+                            'bg-[var(--color-red-bg)] text-[var(--color-red)] hover:brightness-95';
                         } else if (slot.display_status === 'menunggu_pembayaran') {
                           cellClasses =
                             'bg-[var(--color-amber-bg)] text-[var(--color-amber)] hover:brightness-95';
@@ -326,12 +348,13 @@ export const AdminJadwalPage: React.FC = () => {
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="flex h-full w-full max-w-[402px] flex-col bg-white shadow-2xl"
+            className="flex h-full w-full max-w-[362px] flex-col bg-white shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b border-[#dde1d8] px-6 py-5">
+            <div className="flex items-center justify-between px-6 pt-6 pb-2">
               <h2 className="m-0 text-[18px] font-semibold text-[#14231c]">
                 {selectedSlot.display_status === 'tersedia' && 'Tambah Slot'}
-                {selectedSlot.display_status === 'terisi_member' && 'Ubah Slot'}
+                {selectedSlot.display_status === 'terisi_member' &&
+                  (isEditingMemberSlot ? 'Ubah Slot' : 'Detail Pemesan')}
                 {selectedSlot.display_status === 'terisi_visit' &&
                   'Detail Pemesanan · Visit'}
                 {selectedSlot.display_status === 'menunggu_pembayaran' &&
@@ -341,25 +364,78 @@ export const AdminJadwalPage: React.FC = () => {
                 type="button"
                 aria-label="Tutup panel"
                 onClick={closeDrawer}
-                className="flex h-9 w-9 items-center justify-center rounded-[10px] text-[#566359] hover:bg-[#f4f5f1]"
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-[10px] text-[#14231c] transition-colors hover:bg-[#f4f5f1]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-6 py-5">
+            <div className="flex-1 overflow-y-auto px-6 py-4">
               {/* Konteks Slot */}
-              <div className="rounded-[12px] border border-[#dde1d8] bg-[#f4f5f1] p-4">
-                <p className="m-0 text-[14px] font-semibold text-[#14231c]">
+              <div className="rounded-[12px] bg-[#f4f5f1] p-4">
+                <p className="m-0 text-[14px] font-semibold uppercase text-[#14231c]">
                   {selectedSlot.nama_lapangan}
                 </p>
                 <p className="mt-1 mb-0 text-[13px] text-[#566359]">
-                  {formatFullDateId(selectedSlot.tanggal_main)} · {selectedSlot.nama_sesi}
+                  {getHariTitle(selectedSlot.hari as HariKey)} · {selectedSlot.nama_sesi} ·{' '}
+                  {selectedSlot.pemesanan?.durasi_jam ?? selectedSlot.durasi_jam ?? 2} jam
                 </p>
               </div>
 
+              {selectedSlot.display_status === 'terisi_member' &&
+                !isEditingMemberSlot && (
+                  <div className="mt-6 space-y-5">
+                    {drawerError && (
+                      <div
+                        role="alert"
+                        className="rounded-[10px] border border-[#f5c2c0] bg-[#fdecea] px-4 py-3 text-[13px] text-[#b42318]"
+                      >
+                        {drawerError}
+                      </div>
+                    )}
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Nama pemesan</p>
+                      <p className="mt-1.5 mb-0 text-[14px] font-semibold text-[#14231c]">
+                        {selectedSlot.nama_member}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Kontak</p>
+                      <p className="mt-1.5 mb-0 text-[14px] text-[#14231c]">
+                        {selectedSlot.member_detail?.kontak &&
+                        selectedSlot.member_detail.kontak !== '-'
+                          ? selectedSlot.member_detail.kontak
+                          : 'Belum dicantumkan'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Status</p>
+                      <div className="mt-1.5">
+                        <span className="inline-flex rounded-[8px] bg-[#ddf1e4] px-3 py-1 text-[13px] font-medium text-[#1b6b3a]">
+                          Member
+                        </span>
+                      </div>
+                    </div>
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Durasi</p>
+                      <p className="mt-1.5 mb-0 text-[14px] text-[#14231c]">
+                        {selectedSlot.durasi_jam ?? 2} jam
+                      </p>
+                    </div>
+                    {selectedSlot.catatan && (
+                      <div>
+                        <p className="m-0 text-[12px] text-[#566359]">Catatan jadwal</p>
+                        <p className="mt-1.5 mb-0 text-[14px] text-[#14231c]">
+                          {selectedSlot.catatan}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
               {(selectedSlot.display_status === 'tersedia' ||
-                selectedSlot.display_status === 'terisi_member') && (
+                (selectedSlot.display_status === 'terisi_member' &&
+                  isEditingMemberSlot)) && (
                 <form
                   id="slot-member-form"
                   onSubmit={(e) => void handleSaveMemberSlot(e)}
@@ -411,50 +487,48 @@ export const AdminJadwalPage: React.FC = () => {
 
               {selectedSlot.display_status === 'terisi_visit' &&
                 selectedSlot.pemesanan && (
-                  <div className="mt-5 space-y-4">
-                    <div className="space-y-3 rounded-[12px] border border-[#dde1d8] p-4">
-                      <div>
-                        <p className="m-0 text-[12px] text-[#566359]">Kode pemesanan</p>
-                        <p className="mt-0.5 mb-0 text-[14px] font-semibold text-[#14231c]">
-                          {selectedSlot.pemesanan.kode_pemesanan}
-                        </p>
+                  <div className="mt-6 space-y-5">
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Kode pemesanan</p>
+                      <p className="mt-1.5 mb-0 text-[14px] font-semibold text-[#14231c]">
+                        {selectedSlot.pemesanan.kode_pemesanan}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Nama pemesan</p>
+                      <p className="mt-1.5 mb-0 text-[14px] font-semibold text-[#14231c]">
+                        {selectedSlot.pemesanan.nama_pemesan}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Nomor WhatsApp</p>
+                      <p className="mt-1.5 mb-0 text-[14px] text-[#14231c]">
+                        {selectedSlot.pemesanan.no_whatsapp}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Tanggal main</p>
+                      <p className="mt-1.5 mb-0 text-[14px] text-[#14231c]">
+                        {formatFullDateId(selectedSlot.pemesanan.tanggal_main)}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Status pembayaran</p>
+                      <div className="mt-1.5 flex h-[36px] w-full items-center rounded-[8px] bg-[#ddf1e4] px-3.5 text-[13px] font-medium text-[#1b6b3a]">
+                        Lunas
                       </div>
-                      <div>
-                        <p className="m-0 text-[12px] text-[#566359]">Nama pemesan</p>
-                        <p className="mt-0.5 mb-0 text-[14px] font-medium text-[#14231c]">
-                          {selectedSlot.pemesanan.nama_pemesan}
-                        </p>
+                    </div>
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Status pesanan</p>
+                      <div className="mt-1.5 flex h-[36px] w-full items-center rounded-[8px] bg-[#ddf1e4] px-3.5 text-[13px] font-medium text-[#1b6b3a]">
+                        {selectedSlot.pemesanan.status_pesanan}
                       </div>
-                      <div>
-                        <p className="m-0 text-[12px] text-[#566359]">Nomor WhatsApp</p>
-                        <p className="mt-0.5 mb-0 text-[14px] text-[#14231c]">
-                          {selectedSlot.pemesanan.no_whatsapp}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="m-0 text-[12px] text-[#566359]">Tanggal main</p>
-                        <p className="mt-0.5 mb-0 text-[14px] text-[#14231c]">
-                          {formatFullDateId(selectedSlot.pemesanan.tanggal_main)}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="m-0 text-[12px] text-[#566359]">Nominal</p>
-                        <p className="mt-0.5 mb-0 text-[14px] font-semibold text-[#14231c]">
-                          {formatRupiah(selectedSlot.pemesanan.nominal)}
-                        </p>
-                      </div>
-                      <div className="flex items-center justify-between pt-1">
-                        <span className="text-[12px] text-[#566359]">Status pembayaran</span>
-                        <span className="rounded-[8px] bg-[#ddf1e4] px-2.5 py-0.5 text-[12px] font-medium text-[#1b6b3a]">
-                          Lunas
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between">
-                        <span className="text-[12px] text-[#566359]">Metode pembayaran</span>
-                        <span className="text-[13px] font-semibold text-[#14231c]">
-                          {selectedSlot.pemesanan.metode}
-                        </span>
-                      </div>
+                    </div>
+                    <div>
+                      <p className="m-0 text-[12px] text-[#566359]">Durasi</p>
+                      <p className="mt-1.5 mb-0 text-[14px] text-[#14231c]">
+                        {selectedSlot.pemesanan.durasi_jam ?? selectedSlot.durasi_jam ?? 2} jam
+                      </p>
                     </div>
                   </div>
                 )}
@@ -474,19 +548,34 @@ export const AdminJadwalPage: React.FC = () => {
 
             {/* Drawer Footer */}
             <div className="border-t border-[#dde1d8] px-6 py-4">
-              {(selectedSlot.display_status === 'tersedia' ||
-                selectedSlot.display_status === 'terisi_member') && (
-                <div className="flex flex-col gap-2.5">
-                  {selectedSlot.display_status === 'terisi_member' && (
+              {selectedSlot.display_status === 'terisi_member' &&
+                !isEditingMemberSlot && (
+                  <div className="flex flex-col gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingMemberSlot(true)}
+                      className="h-[46px] w-full cursor-pointer rounded-[10px] border border-[#14231c] bg-white px-4 text-[14px] font-semibold text-[#14231c] hover:bg-[#f4f5f1]"
+                    >
+                      Ubah
+                    </button>
                     <button
                       type="button"
                       disabled={isSavingSlot}
                       onClick={() => void handleClearMemberSlot()}
-                      className="h-[44px] w-full rounded-[10px] border border-[#f5c2c0] bg-white px-4 text-[13px] font-semibold text-[#b42318] hover:bg-[#fdecea] disabled:opacity-60"
+                      className="h-[46px] w-full cursor-pointer rounded-[10px] bg-[#a4281b] px-4 text-[14px] font-semibold text-white hover:bg-[#8a1f14] disabled:opacity-60"
                     >
-                      Kosongkan Slot
+                      {isSavingSlot ? 'Memproses...' : 'Batalkan Pesanan'}
                     </button>
-                  )}
+                    <p className="m-0 text-center text-[12px] text-[#566359]">
+                      Pembatalan akan mengosongkan slot ini
+                    </p>
+                  </div>
+                )}
+
+              {(selectedSlot.display_status === 'tersedia' ||
+                (selectedSlot.display_status === 'terisi_member' &&
+                  isEditingMemberSlot)) && (
+                <div className="flex flex-col gap-2.5">
                   <div className="flex gap-3">
                     <button
                       type="submit"
@@ -499,7 +588,14 @@ export const AdminJadwalPage: React.FC = () => {
                     <button
                       type="button"
                       disabled={isSavingSlot}
-                      onClick={closeDrawer}
+                      onClick={() => {
+                        if (selectedSlot.display_status === 'terisi_member') {
+                          setIsEditingMemberSlot(false);
+                          setDrawerError('');
+                        } else {
+                          closeDrawer();
+                        }
+                      }}
                       className="h-[48px] flex-1 rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] font-medium text-[#14231c] hover:bg-[#f4f5f1]"
                     >
                       Batal
@@ -509,14 +605,7 @@ export const AdminJadwalPage: React.FC = () => {
               )}
 
               {selectedSlot.display_status === 'terisi_visit' && (
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={closeDrawer}
-                    className="h-[48px] flex-1 rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] font-medium text-[#14231c] hover:bg-[#f4f5f1]"
-                  >
-                    Tutup
-                  </button>
+                <div className="space-y-3">
                   <button
                     type="button"
                     onClick={() => {
@@ -524,10 +613,13 @@ export const AdminJadwalPage: React.FC = () => {
                       setCancelError('');
                       setShowCancelModal(true);
                     }}
-                    className="h-[48px] flex-1 rounded-[10px] bg-[#b42318] px-4 text-[14px] font-semibold text-white hover:bg-[#931c13]"
+                    className="h-[48px] w-full cursor-pointer rounded-[10px] bg-[#a4281b] px-4 text-[14px] font-semibold text-white hover:bg-[#8a1f14]"
                   >
                     Batalkan Pesanan
                   </button>
+                  <p className="m-0 text-center text-[12px] text-[#566359]">
+                    Pembatalan akan mengosongkan slot ini
+                  </p>
                 </div>
               )}
 

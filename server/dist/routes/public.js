@@ -29,7 +29,7 @@ publicRouter.get('/bootstrap', async (_req, res) => {
             pool.query('SELECT * FROM profil_lapangan WHERE id_profil = 1'),
             pool.query('SELECT * FROM kontak_whatsapp WHERE id_kontak = 1'),
             pool.query('SELECT * FROM layanan WHERE tampil = 1 ORDER BY urutan ASC, id_layanan ASC'),
-            pool.query('SELECT * FROM fasilitas WHERE tampil = 1 ORDER BY urutan ASC, id_fasilitas ASC'),
+            pool.query('SELECT * FROM fasilitas_lapangan WHERE tampil = 1 ORDER BY urutan ASC, id_fasilitas ASC'),
             pool.query('SELECT COUNT(*)::int AS total FROM lapangan WHERE aktif = 1'),
             pool.query("SELECT kunci, nilai FROM pengaturan"),
         ]);
@@ -71,7 +71,7 @@ publicRouter.get('/jadwal', async (req, res) => {
             pool.query('SELECT * FROM sesi ORDER BY jam_mulai ASC'),
             pool.query(`SELECT j.id_jadwal, j.id_lapangan, j.id_sesi, j.hari, j.id_member, j.status, j.catatan,
                   m.nama_member
-           FROM jadwal j
+           FROM jadwal_lapangan j
            LEFT JOIN member m ON m.id_member = j.id_member AND m.status = 'aktif'`),
             pool.query(`SELECT id_pembayaran, id_jadwal, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main,
                   nama_pemesan, order_id, kedaluwarsa_pada
@@ -79,7 +79,7 @@ publicRouter.get('/jadwal', async (req, res) => {
            WHERE status = 'pending' AND tanggal_main BETWEEN $1 AND $2`, [weekStart, weekEnd]),
             pool.query(`SELECT id_pemesanan, kode_pemesanan, id_jadwal, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main,
                   nama_pemesan
-           FROM pemesanan
+           FROM pesanan
            WHERE status_pesanan = 'aktif' AND tanggal_main BETWEEN $1 AND $2`, [weekStart, weekEnd]),
             pool.query("SELECT nilai FROM pengaturan WHERE kunci = 'tarif_visit_per_jam'"),
         ]);
@@ -111,8 +111,8 @@ publicRouter.get('/jadwal', async (req, res) => {
             }
             else if (activeBooking) {
                 displayStatus = 'terisi_visit';
-                labelNama = 'VISIT';
-                labelKeterangan = 'Terisi';
+                labelNama = String(activeBooking.nama_pemesan || 'VISIT').trim().toUpperCase();
+                labelKeterangan = 'Visit';
             }
             else if (pendingPayment) {
                 displayStatus = 'menunggu_pembayaran';
@@ -161,7 +161,7 @@ publicRouter.post('/pembayaran', async (req, res) => {
         // Release expired holds first
         await client.query(`UPDATE pembayaran SET status = 'expired' WHERE status = 'pending' AND kedaluwarsa_pada < CURRENT_TIMESTAMP`);
         const jadwalRes = await client.query(`SELECT j.id_jadwal, j.status, j.hari, l.nama_lapangan, s.nama_sesi, s.durasi_jam
-       FROM jadwal j
+       FROM jadwal_lapangan j
        JOIN lapangan l ON l.id_lapangan = j.id_lapangan
        JOIN sesi s ON s.id_sesi = j.id_sesi
        WHERE j.id_jadwal = $1`, [id_jadwal]);
@@ -181,7 +181,7 @@ publicRouter.post('/pembayaran', async (req, res) => {
             res.status(409).json({ error: 'Jadwal ini digunakan member tetap.' });
             return;
         }
-        const existingBooking = await client.query(`SELECT id_pemesanan FROM pemesanan WHERE id_jadwal = $1 AND tanggal_main = $2 AND status_pesanan = 'aktif'`, [id_jadwal, tanggal_main]);
+        const existingBooking = await client.query(`SELECT id_pemesanan FROM pesanan WHERE id_jadwal = $1 AND tanggal_main = $2 AND status_pesanan = 'aktif'`, [id_jadwal, tanggal_main]);
         if (existingBooking.rows.length > 0) {
             await client.query('ROLLBACK');
             res.status(409).json({ error: 'Slot sudah terisi oleh pemesan lain.' });
@@ -242,9 +242,10 @@ publicRouter.post('/pembayaran/:orderId/konfirmasi', async (req, res) => {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
-        const payRes = await client.query(`SELECT p.*, l.nama_lapangan, s.nama_sesi, s.durasi_jam
+        const payRes = await client.query(`SELECT p.*, TO_CHAR(p.tanggal_main, 'YYYY-MM-DD') AS tanggal_main_str,
+              l.nama_lapangan, s.nama_sesi, s.durasi_jam
        FROM pembayaran p
-       JOIN jadwal j ON j.id_jadwal = p.id_jadwal
+       JOIN jadwal_lapangan j ON j.id_jadwal = p.id_jadwal
        JOIN lapangan l ON l.id_lapangan = j.id_lapangan
        JOIN sesi s ON s.id_sesi = j.id_sesi
        WHERE p.order_id = $1
@@ -273,14 +274,15 @@ publicRouter.post('/pembayaran/:orderId/konfirmasi', async (req, res) => {
          SET status = 'paid', dibayar_pada = CURRENT_TIMESTAMP, referensi_gateway = $2
          WHERE id_pembayaran = $1`, [pay.id_pembayaran, `GW-${pay.id_pembayaran}-${Date.now()}`]);
         }
-        const existingBooking = await client.query(`SELECT * FROM pemesanan WHERE id_pembayaran = $1`, [pay.id_pembayaran]);
+        const existingBooking = await client.query(`SELECT *, TO_CHAR(tanggal_main, 'YYYY-MM-DD') AS tanggal_main FROM pesanan WHERE id_pembayaran = $1`, [pay.id_pembayaran]);
         let pemesanan = existingBooking.rows[0];
         if (!pemesanan) {
-            const tanggalRaw = new Date(pay.tanggal_main).toISOString().slice(2, 10).replace(/-/g, '');
-            const countRes = await client.query(`SELECT COUNT(*)::int AS total FROM pemesanan WHERE tanggal_main = $1`, [pay.tanggal_main]);
+            const tanggalIso = pay.tanggal_main_str;
+            const tanggalRaw = tanggalIso.slice(2).replace(/-/g, '');
+            const countRes = await client.query(`SELECT COUNT(*)::int AS total FROM pesanan WHERE tanggal_main = $1`, [tanggalIso]);
             const seq = String((countRes.rows[0]?.total ?? 0) + 1).padStart(3, '0');
             const kodePemesanan = `BTA-${tanggalRaw}-${seq}`;
-            const bookRes = await client.query(`INSERT INTO pemesanan (
+            const bookRes = await client.query(`INSERT INTO pesanan (
            kode_pemesanan, id_pembayaran, id_jadwal, tanggal_main,
            nama_pemesan, no_whatsapp, status_pesanan, status_pembayaran
          )
@@ -289,7 +291,7 @@ publicRouter.post('/pembayaran/:orderId/konfirmasi', async (req, res) => {
                 kodePemesanan,
                 pay.id_pembayaran,
                 pay.id_jadwal,
-                pay.tanggal_main,
+                tanggalIso,
                 pay.nama_pemesan,
                 pay.no_whatsapp,
             ]);
