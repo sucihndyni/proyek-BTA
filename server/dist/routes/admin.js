@@ -89,6 +89,14 @@ function getTodayIso() {
     const now = new Date(Date.now() + 7 * 60 * 60 * 1000);
     return now.toISOString().slice(0, 10);
 }
+function getCurrentMondayIso() {
+    const todayIso = getTodayIso();
+    const [year, month, day] = todayIso.split('-').map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    const jsDay = date.getUTCDay();
+    date.setUTCDate(date.getUTCDate() - (jsDay === 0 ? 6 : jsDay - 1));
+    return date.toISOString().slice(0, 10);
+}
 function getHariFromDateStr(dateStr) {
     const [y, m, d] = dateStr.split('-').map(Number);
     const dt = new Date(Date.UTC(y, m - 1, d));
@@ -249,13 +257,13 @@ export function createAdminRouter(query = databaseQuery) {
             const [memberAktifRes, jadwalTodayRes, bookedTodayRes, paymentStatsRes, notifRes, notifCountRes,] = await Promise.all([
                 pool.query("SELECT COUNT(*)::int AS total FROM member WHERE status = 'aktif'"),
                 pool.query(`SELECT j.id_jadwal, j.status, l.nama_lapangan, s.nama_sesi, m.status AS member_status
-           FROM jadwal j
+           FROM jadwal_lapangan j
            JOIN lapangan l ON l.id_lapangan = j.id_lapangan AND l.aktif = 1
            JOIN sesi s ON s.id_sesi = j.id_sesi
            LEFT JOIN member m ON m.id_member = j.id_member
            WHERE j.hari = $1
            ORDER BY s.jam_mulai ASC, l.id_lapangan ASC`, [todayHari]),
-                pool.query(`SELECT id_jadwal FROM pemesanan WHERE tanggal_main = $1 AND status_pesanan = 'aktif'`, [todayIso]),
+                pool.query(`SELECT id_jadwal FROM pesanan WHERE tanggal_main = $1 AND status_pesanan = 'aktif'`, [todayIso]),
                 pool.query(`SELECT
              COUNT(*) FILTER (WHERE status = 'belum_membayar')::int AS belum_membayar,
              COUNT(*) FILTER (WHERE status = 'terlambat_membayar')::int AS terlambat_membayar
@@ -354,7 +362,7 @@ export function createAdminRouter(query = databaseQuery) {
              ORDER BY CASE WHEN m.status = 'aktif' THEN 0 ELSE 1 END, m.id_member DESC`, params),
                 pool.query(`SELECT j.id_jadwal, j.id_member, j.id_lapangan, l.nama_lapangan,
                     j.id_sesi, s.nama_sesi, j.hari
-             FROM jadwal j
+             FROM jadwal_lapangan j
              JOIN lapangan l ON l.id_lapangan = j.id_lapangan
              JOIN sesi s ON s.id_sesi = j.id_sesi
              WHERE j.id_member IS NOT NULL AND j.status = 'terisi_member'
@@ -363,7 +371,7 @@ export function createAdminRouter(query = databaseQuery) {
                 pool.query('SELECT id_sesi, nama_sesi, durasi_jam::float8 AS durasi_jam FROM sesi ORDER BY jam_mulai ASC'),
                 pool.query(`SELECT j.id_jadwal, j.id_lapangan, l.nama_lapangan, j.id_sesi, s.nama_sesi,
                     j.hari, j.id_member, j.status
-             FROM jadwal j
+             FROM jadwal_lapangan j
              JOIN lapangan l ON l.id_lapangan = j.id_lapangan AND l.aktif = 1
              JOIN sesi s ON s.id_sesi = j.id_sesi
              ORDER BY l.id_lapangan ASC,
@@ -427,7 +435,7 @@ export function createAdminRouter(query = databaseQuery) {
             }
             if (slotIds.length > 0) {
                 const conflictJadwal = await client.query(`SELECT j.id_jadwal, l.nama_lapangan, j.hari, s.nama_sesi
-           FROM jadwal j
+           FROM jadwal_lapangan j
            JOIN lapangan l ON l.id_lapangan = j.id_lapangan
            JOIN sesi s ON s.id_sesi = j.id_sesi
            WHERE j.id_jadwal = ANY($1::int[]) AND j.status = 'terisi_member'`, [slotIds]);
@@ -456,7 +464,7 @@ export function createAdminRouter(query = databaseQuery) {
             ]);
             const newMember = insertRes.rows[0];
             if (slotIds.length > 0) {
-                await client.query(`UPDATE jadwal
+                await client.query(`UPDATE jadwal_lapangan
            SET id_member = $1, status = 'terisi_member'
            WHERE id_jadwal = ANY($2::int[])`, [newMember.id_member, slotIds]);
             }
@@ -526,7 +534,7 @@ export function createAdminRouter(query = databaseQuery) {
                 return;
             }
             if (slotIds.length > 0) {
-                const conflictJadwal = await client.query(`SELECT id_jadwal FROM jadwal
+                const conflictJadwal = await client.query(`SELECT id_jadwal FROM jadwal_lapangan
            WHERE id_jadwal = ANY($1::int[])
              AND status = 'terisi_member'
              AND (id_member IS NULL OR id_member <> $2)`, [slotIds, idMember]);
@@ -558,9 +566,9 @@ export function createAdminRouter(query = databaseQuery) {
                 idMember,
             ]);
             // Lepas jadwal lama member lalu pasang jadwal baru
-            await client.query(`UPDATE jadwal SET id_member = NULL, status = 'kosong' WHERE id_member = $1`, [idMember]);
+            await client.query(`UPDATE jadwal_lapangan SET id_member = NULL, status = 'kosong' WHERE id_member = $1`, [idMember]);
             if (slotIds.length > 0) {
-                await client.query(`UPDATE jadwal SET id_member = $1, status = 'terisi_member' WHERE id_jadwal = ANY($2::int[])`, [idMember, slotIds]);
+                await client.query(`UPDATE jadwal_lapangan SET id_member = $1, status = 'terisi_member' WHERE id_jadwal = ANY($2::int[])`, [idMember, slotIds]);
             }
             await client.query('COMMIT');
             response.json({ member: updateRes.rows[0] });
@@ -594,7 +602,7 @@ export function createAdminRouter(query = databaseQuery) {
             }
             if (status === 'nonaktif') {
                 // Lepas slot jadwal tetap saat member dinonaktifkan, riwayat pembayaran tetap dipertahankan
-                await client.query(`UPDATE jadwal SET id_member = NULL, status = 'kosong' WHERE id_member = $1`, [idMember]);
+                await client.query(`UPDATE jadwal_lapangan SET id_member = NULL, status = 'kosong' WHERE id_member = $1`, [idMember]);
             }
             await client.query('COMMIT');
             response.json({ member: updateRes.rows[0] });
@@ -612,7 +620,7 @@ export function createAdminRouter(query = databaseQuery) {
     router.get('/jadwal', async (request, response) => {
         const weekStart = typeof request.query.weekStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(request.query.weekStart)
             ? request.query.weekStart
-            : '2026-11-02';
+            : getCurrentMondayIso();
         const weekEnd = addDaysIso(weekStart, 6);
         try {
             await syncExpiredPendingPaymentsWithGateway();
@@ -623,7 +631,7 @@ export function createAdminRouter(query = databaseQuery) {
                     s.durasi_jam::float8 AS durasi_jam,
                     j.hari, j.id_member, j.status, j.catatan,
                     m.nama_member, m.nama_penanggung_jawab, m.kontak AS member_kontak, m.status AS member_status
-             FROM jadwal j
+             FROM jadwal_lapangan j
              JOIN lapangan l ON l.id_lapangan = j.id_lapangan AND l.aktif = 1
              JOIN sesi s ON s.id_sesi = j.id_sesi
              LEFT JOIN member m ON m.id_member = j.id_member`),
@@ -635,7 +643,7 @@ export function createAdminRouter(query = databaseQuery) {
                     TO_CHAR(pm.tanggal_main, 'YYYY-MM-DD') AS tanggal_main,
                     pm.nama_pemesan, pm.no_whatsapp, pm.status_pesanan, pm.status_pembayaran,
                     pb.nominal::float8 AS nominal
-             FROM pemesanan pm
+             FROM pesanan pm
              JOIN pembayaran pb ON pb.id_pembayaran = pm.id_pembayaran
              WHERE pm.status_pesanan = 'aktif' AND pm.tanggal_main BETWEEN $1 AND $2`, [weekStart, weekEnd]),
                 pool.query(`SELECT id_member, nama_member, status FROM member WHERE status = 'aktif' ORDER BY nama_member ASC`),
@@ -705,7 +713,7 @@ export function createAdminRouter(query = databaseQuery) {
                             metode_bayar: memberPayMap.get(row.id_member)?.metode_bayar ?? null,
                         }
                         : null,
-                    pemesanan: booked
+                    pesanan: booked
                         ? {
                             id_pemesanan: booked.id_pemesanan,
                             kode_pemesanan: booked.kode_pemesanan,
@@ -760,7 +768,7 @@ export function createAdminRouter(query = databaseQuery) {
         try {
             await syncExpiredPendingPaymentsWithGateway();
             await client.query('BEGIN');
-            const slotRes = await client.query('SELECT id_jadwal FROM jadwal WHERE id_jadwal = $1 FOR UPDATE', [
+            const slotRes = await client.query('SELECT id_jadwal FROM jadwal_lapangan WHERE id_jadwal = $1 FOR UPDATE', [
                 idJadwal,
             ]);
             if (slotRes.rows.length === 0) {
@@ -772,7 +780,7 @@ export function createAdminRouter(query = databaseQuery) {
                 const targetDateFilter = tanggal_main ? 'AND tanggal_main = $2' : 'AND tanggal_main >= CURRENT_DATE';
                 const filterParams = tanggal_main ? [idJadwal, tanggal_main] : [idJadwal];
                 const [bookedCheck, pendingCheck] = await Promise.all([
-                    client.query(`SELECT id_pemesanan FROM pemesanan WHERE id_jadwal = $1 AND status_pesanan = 'aktif' ${targetDateFilter} LIMIT 1`, filterParams),
+                    client.query(`SELECT id_pemesanan FROM pesanan WHERE id_jadwal = $1 AND status_pesanan = 'aktif' ${targetDateFilter} LIMIT 1`, filterParams),
                     client.query(`SELECT id_pembayaran FROM pembayaran WHERE id_jadwal = $1 AND status = 'pending' ${targetDateFilter} LIMIT 1`, filterParams),
                 ]);
                 if (bookedCheck.rows.length > 0 || pendingCheck.rows.length > 0) {
@@ -783,7 +791,7 @@ export function createAdminRouter(query = databaseQuery) {
                     return;
                 }
             }
-            const updated = await client.query(`UPDATE jadwal
+            const updated = await client.query(`UPDATE jadwal_lapangan
          SET status = $1,
              id_member = $2,
              catatan = $3
@@ -806,32 +814,32 @@ export function createAdminRouter(query = databaseQuery) {
             client.release();
         }
     });
-    // POST /api/admin/pemesanan/:idPemesanan/batalkan
-    router.post('/pemesanan/:idPemesanan/batalkan', async (request, response) => {
-        const idPemesanan = Number(request.params.idPemesanan);
+    // POST /api/admin/pesanan/:idpesanan/batalkan
+    router.post('/pesanan/:idpesanan/batalkan', async (request, response) => {
+        const idpesanan = Number(request.params.idpesanan);
         const catatanPembatalan = typeof request.body?.catatan_pembatalan === 'string'
             ? request.body.catatan_pembatalan.trim()
             : '';
-        if (!Number.isInteger(idPemesanan) || idPemesanan <= 0) {
-            response.status(400).json({ error: 'ID pemesanan tidak valid.' });
+        if (!Number.isInteger(idpesanan) || idpesanan <= 0) {
+            response.status(400).json({ error: 'ID pesanan tidak valid.' });
             return;
         }
         try {
-            const result = await pool.query(`UPDATE pemesanan
+            const result = await pool.query(`UPDATE pesanan
          SET status_pesanan = 'dibatalkan',
              dibatalkan_pada = CURRENT_TIMESTAMP,
              catatan_pembatalan = $1
          WHERE id_pemesanan = $2 AND status_pesanan = 'aktif'
-         RETURNING id_pemesanan, kode_pemesanan, status_pesanan`, [catatanPembatalan || 'Dibatalkan oleh Administrator', idPemesanan]);
+         RETURNING id_pemesanan, kode_pemesanan, status_pesanan`, [catatanPembatalan || 'Dibatalkan oleh Administrator', idpesanan]);
             if (result.rows.length === 0) {
-                response.status(404).json({ error: 'Pemesanan aktif tidak ditemukan.' });
+                response.status(404).json({ error: 'pesanan aktif tidak ditemukan.' });
                 return;
             }
-            response.json({ pemesanan: result.rows[0] });
+            response.json({ pesanan: result.rows[0] });
         }
         catch (error) {
-            console.error('Error POST /api/admin/pemesanan/:idPemesanan/batalkan:', error);
-            response.status(500).json({ error: 'Gagal membatalkan pemesanan.' });
+            console.error('Error POST /api/admin/pesanan/:idpesanan/batalkan:', error);
+            response.status(500).json({ error: 'Gagal membatalkan pesanan.' });
         }
     });
     // GET /api/admin/pembayaran-member/:id/bukti — bukti privat untuk transaksi member

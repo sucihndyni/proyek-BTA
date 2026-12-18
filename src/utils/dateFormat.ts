@@ -58,6 +58,12 @@ export function getMondayOfWeek(dateStr: string): string {
   return toIsoDate(dt);
 }
 
+export function getCurrentMondayIso(): string {
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+  return getMondayOfWeek(toIsoDate(today));
+}
+
 export function formatWeekRangeLabel(weekStart: string): string {
   const start = parseIsoDate(weekStart);
   const end = parseIsoDate(addDaysIso(weekStart, 6));

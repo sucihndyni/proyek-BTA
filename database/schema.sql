@@ -228,3 +228,10 @@ CREATE INDEX IF NOT EXISTS idx_pembayaran_member_id_admin_pencatat
     WHERE id_admin_pencatat IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_notifikasi_id_pembayaran_member
     ON notifikasi (id_pembayaran_member);
+
+-- Alias tabel lama agar kode klien lama tetap kompatibel.
+CREATE OR REPLACE VIEW fasilitas AS
+    SELECT * FROM fasilitas_lapangan;
+
+CREATE OR REPLACE VIEW jadwal AS
+    SELECT * FROM jadwal_lapangan;

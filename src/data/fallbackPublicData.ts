@@ -137,7 +137,7 @@ const MEMBER_MATRIX: Record<string, string> = {
   '3:4:sabtu': 'MTC',
 };
 
-export function buildFallbackSchedule(weekStart = '2026-11-02'): PublicScheduleResponse {
+export function buildFallbackSchedule(weekStart = new Date().toISOString().slice(0, 10)): PublicScheduleResponse {
   const lapangan = [
     { id_lapangan: 1, kode: '1', nama_lapangan: 'LAPANGAN 1', keterangan: 'Lapangan Tenis Indoor 1' },
     { id_lapangan: 2, kode: '2', nama_lapangan: 'LAPANGAN 2', keterangan: 'Lapangan Tenis Indoor 2' },

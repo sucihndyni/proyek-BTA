@@ -14,6 +14,7 @@ import type {
 import {
   addDaysIso,
   formatWeekRangeLabel,
+  getCurrentMondayIso,
   getMondayOfWeek,
   HARI_LIST,
 } from '../../utils/dateFormat';
@@ -30,7 +31,7 @@ export const JadwalLapanganPage: React.FC<JadwalLapanganPageProps> = ({
   onSelectSlot,
 }) => {
   const navigate = useNavigate();
-  const [weekStart, setWeekStart] = useState<string>('2026-11-02');
+  const [weekStart, setWeekStart] = useState<string>(() => getCurrentMondayIso());
   const [schedule, setSchedule] = useState<PublicScheduleResponse | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [calendarOpen, setCalendarOpen] = useState<boolean>(false);

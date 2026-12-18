@@ -14,6 +14,28 @@ function getAuthHeader() {
     const encoded = Buffer.from(`${serverKey}:`).toString('base64');
     return `Basic ${encoded}`;
 }
+async function fetchWithTimeout(url, init, timeoutMs = 15000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        return await fetch(url, { ...init, signal: controller.signal });
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
+async function parseJsonSafely(response) {
+    const text = await response.text();
+    if (!text) {
+        throw new Error(`Respons Midtrans kosong (HTTP ${response.status}).`);
+    }
+    try {
+        return JSON.parse(text);
+    }
+    catch {
+        throw new Error(`Respons Midtrans bukan JSON valid (HTTP ${response.status}): ${text.slice(0, 120)}`);
+    }
+}
 export function isMidtransConfigured() {
     return getMidtransServerKey().length > 0;
 }
@@ -29,12 +51,17 @@ function formatMidtransOrderTimeWib(now = new Date()) {
     return `${y}-${m}-${d} ${hh}:${mm}:${ss} +0700`;
 }
 export function extractQrCodeUrl(response) {
-    if (Array.isArray(response.actions)) {
-        const exactAction = response.actions.find((action) => action.name === 'generate-qr-code' && typeof action.url === 'string' && action.url.length > 0);
-        if (exactAction)
-            return exactAction.url;
-    }
-    return null;
+    if (!Array.isArray(response.actions))
+        return null;
+    const exactAction = response.actions.find((action) => action.name === 'generate-qr-code' &&
+        typeof action.url === 'string' &&
+        action.url.length > 0);
+    if (exactAction)
+        return exactAction.url;
+    const v2Action = response.actions.find((action) => action.name === 'generate-qr-code-v2' &&
+        typeof action.url === 'string' &&
+        action.url.length > 0);
+    return v2Action ? v2Action.url : null;
 }
 export async function createMidtransQrisCharge(params) {
     if (!isMidtransConfigured()) {
@@ -42,13 +69,13 @@ export async function createMidtransQrisCharge(params) {
     }
     const amount = Math.round(params.grossAmount);
     const payload = {
-        payment_type: 'qris',
+        payment_type: 'gopay',
         transaction_details: {
             order_id: params.orderId,
             gross_amount: amount,
         },
-        qris: {
-            acquirer: 'gopay',
+        gopay: {
+            enable_callback: true,
         },
         item_details: [
             {
@@ -68,7 +95,7 @@ export async function createMidtransQrisCharge(params) {
             unit: 'minute',
         },
     };
-    const response = await fetch(`${getMidtransBaseUrl()}/charge`, {
+    const response = await fetchWithTimeout(`${getMidtransBaseUrl()}/charge`, {
         method: 'POST',
         headers: {
             Accept: 'application/json',
@@ -77,7 +104,7 @@ export async function createMidtransQrisCharge(params) {
         },
         body: JSON.stringify(payload),
     });
-    const data = (await response.json());
+    const data = await parseJsonSafely(response);
     if (!response.ok || !['200', '201'].includes(String(data.status_code))) {
         throw new Error(data.status_message || `Midtrans charge gagal (${response.status}).`);
     }
@@ -90,17 +117,23 @@ export async function createMidtransQrisCharge(params) {
 export async function getMidtransTransactionStatus(orderId) {
     if (!isMidtransConfigured())
         return null;
-    const response = await fetch(`${getMidtransBaseUrl()}/${encodeURIComponent(orderId)}/status`, {
+    const response = await fetchWithTimeout(`${getMidtransBaseUrl()}/${encodeURIComponent(orderId)}/status`, {
         method: 'GET',
         headers: {
             Accept: 'application/json',
             Authorization: getAuthHeader(),
         },
-    });
+    }, 10000);
     if (response.status === 404)
         return null;
-    const data = (await response.json());
-    if (!response.ok && data.status_code !== '404') {
+    const data = await parseJsonSafely(response);
+    const code = String(data.status_code || '');
+    if (code === '404')
+        return null;
+    if (code === '401') {
+        throw new Error(data.status_message || 'Midtrans Server Key tidak valid (401).');
+    }
+    if (!response.ok) {
         throw new Error(data.status_message || `Gagal memeriksa status Midtrans (${response.status}).`);
     }
     return data;
@@ -109,13 +142,13 @@ export async function cancelMidtransTransaction(orderId) {
     if (!isMidtransConfigured())
         return;
     try {
-        await fetch(`${getMidtransBaseUrl()}/${encodeURIComponent(orderId)}/cancel`, {
+        await fetchWithTimeout(`${getMidtransBaseUrl()}/${encodeURIComponent(orderId)}/cancel`, {
             method: 'POST',
             headers: {
                 Accept: 'application/json',
                 Authorization: getAuthHeader(),
             },
-        });
+        }, 10000);
     }
     catch {
         // Abaikan error jaringan saat cancel agar slot lokal tetap bisa dilepas bila transaksi sudah expire di Midtrans
@@ -140,13 +173,15 @@ export function verifyMidtransSignature(params) {
     });
 }
 export function mapMidtransTransactionStatus(transactionStatus, fraudStatus) {
-    switch (transactionStatus) {
+    const status = typeof transactionStatus === 'string' ? transactionStatus.trim().toLowerCase() : '';
+    const fraud = typeof fraudStatus === 'string' ? fraudStatus.trim().toLowerCase() : '';
+    switch (status) {
         case 'settlement':
             return 'paid';
         case 'capture':
-            if (!fraudStatus || fraudStatus === 'accept')
+            if (!fraud || fraud === 'accept')
                 return 'paid';
-            return fraudStatus === 'challenge' ? 'pending' : 'failed';
+            return fraud === 'challenge' ? 'pending' : 'failed';
         case 'pending':
             return 'pending';
         case 'expire':

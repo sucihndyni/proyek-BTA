@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { AdminToast, type AdminToastState } from '../../components/admin/AdminToast';
+import { CalendarPickerModal } from '../../components/public/CalendarPickerModal';
 import {
   cancelAdminVisitBooking,
   fetchAdminJadwal,
@@ -12,6 +13,7 @@ import {
   HARI_LIST,
   addDaysIso,
   formatFullDateId,
+  getCurrentMondayIso,
   getMondayOfWeek,
 } from '../../utils/dateFormat';
 
@@ -49,7 +51,8 @@ function getHariTitle(hari: HariKey): string {
 }
 
 export const AdminJadwalPage: React.FC = () => {
-  const [weekStart, setWeekStart] = useState<string>(() => getMondayOfWeek('2026-11-02'));
+  const [weekStart, setWeekStart] = useState<string>(() => getCurrentMondayIso());
+  const [calendarOpen, setCalendarOpen] = useState(false);
   const [data, setData] = useState<AdminJadwalResponse | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -225,9 +228,13 @@ export const AdminJadwalPage: React.FC = () => {
           <ChevronLeft className="h-4 w-4" />
         </button>
 
-        <span className="px-2 text-[14px] font-semibold leading-[20px] text-[#14231c]">
+        <button
+          type="button"
+          onClick={() => setCalendarOpen(true)}
+          className="min-h-[44px] cursor-pointer rounded-[12px] border border-[#dde1d8] bg-white px-4 text-[14px] font-semibold leading-[20px] text-[#14231c] transition-colors hover:border-[#3f5b0a]"
+        >
           {formatShortWeekRange(weekStart)}
-        </span>
+        </button>
 
         <button
           type="button"
@@ -334,6 +341,14 @@ export const AdminJadwalPage: React.FC = () => {
           ))
         )}
       </div>
+
+      {calendarOpen && (
+        <CalendarPickerModal
+          selectedDate={weekStart}
+          onSelectDate={(isoDate) => setWeekStart(getMondayOfWeek(isoDate))}
+          onClose={() => setCalendarOpen(false)}
+        />
+      )}
 
       {/* Legend Bottom (Figma 365:12803) */}
       <p className="m-0 text-[12px] leading-[16px] text-[var(--color-muted)]">
