@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BellOff } from 'lucide-react';
-import { fetchAdminNotifikasi } from '../../services/adminApi';
+import { lihatNotifikasi } from '../../services/adminApi';
 import type { AdminNotificationItem } from '../../types/admin';
 import { formatFullDateId } from '../../utils/dateFormat';
 
@@ -14,7 +14,7 @@ export const AdminNotifikasiPage: React.FC = () => {
     setIsLoading(true);
     setErrorMessage('');
     try {
-      const response = await fetchAdminNotifikasi();
+      const response = await lihatNotifikasi();
       setItems(response);
     } catch (error) {
       setErrorMessage(

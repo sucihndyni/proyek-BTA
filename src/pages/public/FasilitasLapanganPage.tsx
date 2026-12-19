@@ -19,9 +19,9 @@ function getFacilityFallbackPhoto(kategori: string): string {
   return '/assets/lapangan-indoor.png';
 }
 
-export const FasilitasLapanganPage: React.FC<FasilitasLapanganPageProps> = ({
+export function tampilkanFasilitasLapangan({
   fasilitas,
-}) => {
+}: FasilitasLapanganPageProps): React.ReactElement {
   return (
     <div className="w-full max-w-[1440px] mx-auto px-[16px] md:px-[80px] pt-[8px] md:pt-[72px] pb-[48px] md:pb-[80px] flex flex-col gap-[32px] md:gap-[48px]">
       <header className="flex flex-col gap-[16px]">
@@ -72,4 +72,13 @@ export const FasilitasLapanganPage: React.FC<FasilitasLapanganPageProps> = ({
       </div>
     </div>
   );
-};
+}
+
+export function lihatFasilitasLapangan(
+  props: FasilitasLapanganPageProps,
+): React.ReactElement {
+  return tampilkanFasilitasLapangan(props);
+}
+
+export const FasilitasLapanganPage: React.FC<FasilitasLapanganPageProps> =
+  tampilkanFasilitasLapangan;

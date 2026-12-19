@@ -3,7 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { BookingStepper } from '../../components/common/BookingStepper';
 import { CalendarPickerModal } from '../../components/public/CalendarPickerModal';
 import { SlotSummaryBar } from '../../components/public/SlotSummaryBar';
-import { fetchPublicSchedule } from '../../services/publicApi';
+import {
+  ambilTautan,
+  hubungiAdministrator,
+  lihatJadwalLapangan as ambilJadwalPublik,
+  pilihSesi,
+  tampilkanJadwal,
+} from '../../services/publicApi';
 import type {
   HariKey,
   JadwalSlotItem,
@@ -25,6 +31,44 @@ interface JadwalLapanganPageProps {
   onSelectSlot: (slot: SelectedBookingSlot | null) => void;
 }
 
+export function lihatJadwalLapangan(
+  schedule: PublicScheduleResponse,
+): PublicScheduleResponse {
+  return tampilkanJadwal(schedule);
+}
+
+export function perbaruiJadwal(
+  schedule: PublicScheduleResponse,
+): PublicScheduleResponse {
+  return tampilkanJadwal(schedule);
+}
+
+export function tampilkanRingkasanSlot(
+  slot: SelectedBookingSlot,
+): SelectedBookingSlot {
+  return slot;
+}
+
+export function tutupRingkasanSlot(): null {
+  return null;
+}
+
+export function batalkanPilihanSesi(): null {
+  return null;
+}
+
+export function pesanSekarang(
+  slot: SelectedBookingSlot,
+): SelectedBookingSlot {
+  return slot;
+}
+
+export function tampilkanPemberitahuanSesiTerisi(
+  message = 'Sesi sudah tidak tersedia',
+): string {
+  return message;
+}
+
 export const JadwalLapanganPage: React.FC<JadwalLapanganPageProps> = ({
   kontak,
   selectedSlot,
@@ -43,7 +87,7 @@ export const JadwalLapanganPage: React.FC<JadwalLapanganPageProps> = ({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    fetchPublicSchedule(weekStart).then((data) => {
+    ambilJadwalPublik(weekStart).then((data) => {
       if (active) {
         setSchedule(data);
         setLoading(false);
@@ -67,15 +111,15 @@ export const JadwalLapanganPage: React.FC<JadwalLapanganPageProps> = ({
       if (isSame) {
         onSelectSlot(null);
       } else {
-        onSelectSlot({
-          id_jadwal: slot.id_jadwal,
-          nama_lapangan: namaLapangan,
-          nama_sesi: namaSesi,
-          hari: slot.hari,
-          tanggal_main: slot.tanggal_main,
-          durasi_jam: durasiJam,
-          biaya_sewa: Math.round(durasiJam * (schedule?.tarif_per_jam ?? 60000)),
-        });
+        onSelectSlot(
+          pilihSesi(
+            slot,
+            namaLapangan,
+            namaSesi,
+            durasiJam,
+            schedule?.tarif_per_jam ?? 60000,
+          ),
+        );
       }
       return;
     }
@@ -289,9 +333,13 @@ export const JadwalLapanganPage: React.FC<JadwalLapanganPageProps> = ({
           Untuk informasi lebih lanjut, hubungi admin
         </p>
         <a
-          href={kontak.tautan_whatsapp || 'https://wa.me/62895800790200'}
+          href={ambilTautan(kontak)}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={(event) => {
+            event.preventDefault();
+            hubungiAdministrator(kontak);
+          }}
           className="bg-white border-[1.5px] border-[var(--color-navy)] text-[var(--color-navy)] text-[14px] font-semibold leading-[20px] min-h-[48px] px-[16px] rounded-full inline-flex items-center justify-center w-full md:w-[216px] no-underline hover:bg-[var(--color-navy)] hover:text-white transition-colors shrink-0"
         >
           WhatsApp

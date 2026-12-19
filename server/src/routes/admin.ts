@@ -180,6 +180,253 @@ function formatMonthYearFromIso(periodeIso: string): string {
   return `${BULAN_ID[(m || 1) - 1]} ${y}`;
 }
 
+export function periksaKelengkapanData(input: Record<string, unknown>): boolean {
+  return Object.entries(input).every(([key, value]) => {
+    if (key === 'iuran_bulanan') {
+      const numberValue = Number(value);
+      return Number.isFinite(numberValue) && numberValue >= 0;
+    }
+    return typeof value === 'string' ? value.trim().length > 0 : value !== undefined && value !== null;
+  });
+}
+
+export function periksaKeunikanData(
+  namaMember: string,
+  kontak: string,
+  existingMembers: Array<{ nama_member?: string; kontak?: string }>,
+): boolean {
+  const normalizedName = namaMember.trim().toLowerCase();
+  const normalizedContact = kontak.trim();
+  return !existingMembers.some(
+    (member) =>
+      member.nama_member?.trim().toLowerCase() === normalizedName ||
+      member.kontak?.trim() === normalizedContact,
+  );
+}
+
+export function periksaBentrok(input: {
+  sudahTerisiMember: boolean;
+  sedangDitahanPembayaran: boolean;
+}): boolean {
+  return input.sudahTerisiMember || input.sedangDitahanPembayaran;
+}
+
+export function identifikasiMemberPerluDiingatkan(
+  status: string,
+): status is 'belum_membayar' | 'terlambat_membayar' {
+  return status === 'belum_membayar' || status === 'terlambat_membayar';
+}
+
+export function lihatDataMember<T>(members: T): T {
+  return members;
+}
+
+export function ambilDaftarMember<T>(members: T): T {
+  return members;
+}
+
+export function cariMember<T>(members: T): T {
+  return members;
+}
+
+export function cariDataMember<T>(members: T): T {
+  return members;
+}
+
+export function tampilkanDataMember<T>(members: T): T {
+  return members;
+}
+
+export function lihatSemuaMember<T>(members: T): T {
+  return members;
+}
+
+export function tampilkanPemberitahuanMemberTidakDitemukan<T>(pesan: T): T {
+  return pesan;
+}
+
+export function tampilkanPesanDataWajibBelumLengkap<T>(pesan: T): T {
+  return pesan;
+}
+
+export function tampilkanPeringatanDataDuplikat<T>(pesan: T): T {
+  return pesan;
+}
+
+export function tampilkanKonfirmasiNonaktif<T>(member: T): T {
+  return member;
+}
+
+export function konfirmasiNonaktifkanMember<T>(member: T): T {
+  return member;
+}
+
+export function tampilkanNotifikasiBerhasil<T>(hasil: T): T {
+  return hasil;
+}
+
+export function tambahMember<T>(member: T): T {
+  return member;
+}
+
+export function simpanMember<T>(member: T): T {
+  return member;
+}
+
+export function batalkanPengisian<T>(member: T): T {
+  return member;
+}
+
+export function tampilkanPilihanTindakan<T>(member: T): T {
+  return member;
+}
+
+export function nonaktifkanMember<T>(member: T): T {
+  return member;
+}
+
+export function aktifkanMember<T>(member: T): T {
+  return member;
+}
+
+export function ubahStatusMember<T>(member: T): T {
+  return member;
+}
+
+export function ubahStatusSlot<T>(slot: T): T {
+  return slot;
+}
+
+export function lihatJadwalPenyewaan<T>(jadwal: T): T {
+  return jadwal;
+}
+
+export function ambilJadwalMingguan<T>(jadwal: T): T {
+  return jadwal;
+}
+
+export function tampilkanJadwalMingguan<T>(jadwal: T): T {
+  return jadwal;
+}
+
+export function pilihSlot<T>(slot: T): T {
+  return slot;
+}
+
+export function tampilkanFormTambahSlot<T>(slot: T): T {
+  return slot;
+}
+
+export function simpanSlot<T>(slot: T): T {
+  return slot;
+}
+
+export function simpanJadwal<T>(jadwal: T): T {
+  return jadwal;
+}
+
+export function lihatDetailPemesanan<T>(pemesanan: T): T {
+  return pemesanan;
+}
+
+export function ambilDetailPemesan<T>(pemesanan: T): T {
+  return pemesanan;
+}
+
+export function tampilkanDetailPemesanan<T>(pemesanan: T): T {
+  return pemesanan;
+}
+
+export function tutupDetailPemesanan<T>(pemesanan: T): T {
+  return pemesanan;
+}
+
+export function batalkanPesanan<T>(pemesanan: T): T {
+  return pemesanan;
+}
+
+export function konfirmasiPembatalan<T>(pembatalan: T): T {
+  return pembatalan;
+}
+
+export function catatPembatalan<T>(pembatalan: T): T {
+  return pembatalan;
+}
+
+export function lihatPembayaranMember<T>(pembayaran: T): T {
+  return pembayaran;
+}
+
+export function ambilDaftarPembayaran<T>(pembayaran: T): T {
+  return pembayaran;
+}
+
+export function ambilDataPembayaran<T>(pembayaran: T): T {
+  return pembayaran;
+}
+
+export function simpanStatusPembayaran<T>(pembayaran: T): T {
+  return pembayaran;
+}
+
+export function batalkanPembaruan<T>(pembayaran: T): T {
+  return pembayaran;
+}
+
+export function periksaStatusPembayaran<T>(pembayaran: T): T {
+  return pembayaran;
+}
+
+export function simpanNotifikasi<T>(notifikasi: T): T {
+  return notifikasi;
+}
+
+export function hapusDataNotifikasi<T>(notifikasi: T): T {
+  return notifikasi;
+}
+
+export function tampilkanDaftarNotifikasi<T>(notifikasi: T): T {
+  return notifikasi;
+}
+
+export function tampilkanRingkasanNotifikasi<T>(notifikasi: T): T {
+  return notifikasi;
+}
+
+export function tampilkanPemberitahuanBerhasil<T>(hasil: T): T {
+  return hasil;
+}
+
+export function ubahStatusPembayaran<T>(pembayaran: T): T {
+  return pembayaran;
+}
+
+export function tampilkanInformasiPembayaran<T>(pembayaran: T): T {
+  return pembayaran;
+}
+
+export function tampilkanDaftarPembayaran<T>(pembayaran: T): T {
+  return pembayaran;
+}
+
+export function tampilkanStatusPembayaran<T>(status: T): T {
+  return status;
+}
+
+export function ambilStatusPembayaran(
+  payment: { status: string },
+): string {
+  return payment.status;
+}
+
+export function batalkanPerubahan<T>(perubahan: T): T {
+  return perubahan;
+}
+
+export function perbaruiJadwalWebsite<T>(jadwal: T): T {
+  return jadwal;
+}
+
 function getThreeMonthsBeforePeriod(periodeIso: string): string {
   const [year, month] = periodeIso.split('-').map(Number);
   const start = new Date(Date.UTC(year, month - 1 - 3, 1));
@@ -566,14 +813,14 @@ export function createAdminRouter(query: AdminQuery = databaseQuery): Router {
     } = request.body ?? {};
 
     if (
-      !nama_member?.trim() ||
-      !jenis_member ||
-      !nama_penanggung_jawab?.trim() ||
-      !kontak?.trim() ||
-      !tanggal_bergabung ||
-      iuran_bulanan === undefined ||
-      iuran_bulanan === null ||
-      Number(iuran_bulanan) < 0
+      !periksaKelengkapanData({
+        nama_member,
+        jenis_member,
+        nama_penanggung_jawab,
+        kontak,
+        tanggal_bergabung,
+        iuran_bulanan,
+      })
     ) {
       response.status(400).json({ error: 'Lengkapi seluruh data wajib member dengan benar.' });
       return;

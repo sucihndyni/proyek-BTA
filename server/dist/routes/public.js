@@ -43,6 +43,139 @@ function isValidIndonesianWhatsapp(value) {
     const cleaned = value.replace(/[\s-]/g, '');
     return /^(\+62|62|0)8[0-9]{7,12}$/.test(cleaned);
 }
+export function validasiDataPemesan(namaPemesan, noWhatsapp) {
+    return (typeof namaPemesan === 'string' &&
+        namaPemesan.trim().length >= 2 &&
+        typeof noWhatsapp === 'string' &&
+        isValidIndonesianWhatsapp(noWhatsapp));
+}
+export function periksaTautan(kontak) {
+    return (typeof kontak?.tautan_whatsapp === 'string' &&
+        kontak.tautan_whatsapp.trim().length > 0);
+}
+export function ambilTautan(kontak) {
+    return periksaTautan(kontak)
+        ? String(kontak?.tautan_whatsapp)
+        : 'https://wa.me/62895800790200';
+}
+export function periksaKetersediaanSesi(input) {
+    if (input.jadwalStatus === 'terisi_member') {
+        return 'Jadwal ini digunakan member tetap.';
+    }
+    if (input.adaPesananAktif) {
+        return 'Slot sudah terisi oleh pemesan lain.';
+    }
+    if (input.adaTahananPembayaran) {
+        return 'Slot sedang dalam proses pembayaran oleh pengunjung lain.';
+    }
+    return null;
+}
+export function lihatJadwalLapangan(weekStart) {
+    return isValidDateStr(weekStart) ? weekStart : getCurrentMondayIso();
+}
+export function ambilJadwalMingguan(weekStart) {
+    return lihatJadwalLapangan(weekStart);
+}
+export function ambilJadwalTanggal(datesByHari, hari) {
+    return datesByHari[hari] ?? '';
+}
+export function perbaruiJadwal(jadwal) {
+    return jadwal;
+}
+export function tahanSesi(jadwal) {
+    return jadwal;
+}
+export function buatQRIS(payment) {
+    return payment;
+}
+export function kirimKonfirmasiPembayaran(gatewayPayload) {
+    return gatewayPayload;
+}
+export function perbaruiStatusPembayaran(status) {
+    return status;
+}
+export function simpanPesanan(pesanan) {
+    return pesanan;
+}
+export function ubahStatusSesi(jadwal) {
+    return jadwal;
+}
+export function lepasSesi(jadwal) {
+    return jadwal;
+}
+export function periksaBatasWaktuPembayaran(kedaluwarsaPada, now = new Date()) {
+    const deadline = new Date(kedaluwarsaPada).getTime();
+    return Math.max(0, Math.ceil((deadline - now.getTime()) / 1000));
+}
+export function tampilkanProfilLapangan(profil) {
+    return profil;
+}
+export function tampilkanFasilitasLapangan(fasilitas) {
+    return fasilitas;
+}
+export function arahkanKeWhatsApp(tautan) {
+    return tautan;
+}
+export function pilihTanggal(jadwal) {
+    return jadwal;
+}
+export function pilihSesi(sesi) {
+    return sesi;
+}
+export function tandaiSesiDipilih(sesi) {
+    return sesi;
+}
+export function tampilkanRingkasanSlot(slot) {
+    return slot;
+}
+export function pesanSekarang(slot) {
+    return slot;
+}
+export function tampilkanFormDataPemesan(data) {
+    return data;
+}
+export function tampilkanQRIS(qris) {
+    return qris;
+}
+export function tampilkanPembayaranBerhasil(pembayaran) {
+    return pembayaran;
+}
+export function tampilkanPemberitahuanSesiTerisi(pesan) {
+    return pesan;
+}
+export function tampilkanPesanDataTidakValid(pesan) {
+    return pesan;
+}
+export function tampilkanPemberitahuanWaktuHabis(pesan) {
+    return pesan;
+}
+export function tutupRingkasanSlot(slot) {
+    return slot;
+}
+export function batalkanPilihanSesi(slot) {
+    return slot;
+}
+export function tampilkanKonfirmasiPembatalan(pembatalan) {
+    return pembatalan;
+}
+export function konfirmasiPembatalan(pembatalan) {
+    return pembatalan;
+}
+export function unduhBuktiPemesanan(bukti) {
+    return bukti;
+}
+export function siapkanBuktiPemesanan(bukti) {
+    return bukti;
+}
+export function kirimBerkasBukti(bukti) {
+    return bukti;
+}
+export function tampilkanNotifikasiUnduhBerhasil(pesan) {
+    return pesan;
+}
+export function pilihOke(nilai) {
+    return nilai;
+}
 async function finalizePaidTransaction(client, pay, gatewayPayload, referensiGateway) {
     if (pay.status !== 'paid') {
         const conflictActive = await client.query(`SELECT id_pemesanan
@@ -337,11 +470,7 @@ publicRouter.post('/pembayaran', async (req, res) => {
     if (!id_jadwal ||
         typeof tanggal_main !== 'string' ||
         !isValidDateStr(tanggal_main) ||
-        typeof nama_pemesan !== 'string' ||
-        !nama_pemesan.trim() ||
-        nama_pemesan.trim().length < 2 ||
-        typeof no_whatsapp !== 'string' ||
-        !isValidIndonesianWhatsapp(no_whatsapp)) {
+        !validasiDataPemesan(nama_pemesan, no_whatsapp)) {
         res.status(400).json({ error: 'Data pemesan dan slot jadwal wajib diisi dengan benar.' });
         return;
     }
@@ -378,21 +507,16 @@ publicRouter.post('/pembayaran', async (req, res) => {
             res.status(400).json({ error: 'Tanggal bermain tidak sesuai dengan hari jadwal.' });
             return;
         }
-        if (jadwal.status === 'terisi_member') {
-            await client.query('ROLLBACK');
-            res.status(409).json({ error: 'Jadwal ini digunakan member tetap.' });
-            return;
-        }
         const existingBooking = await client.query(`SELECT id_pemesanan FROM pesanan WHERE id_jadwal = $1 AND tanggal_main = $2 AND status_pesanan = 'aktif'`, [id_jadwal, tanggal_main]);
-        if (existingBooking.rows.length > 0) {
-            await client.query('ROLLBACK');
-            res.status(409).json({ error: 'Slot sudah terisi oleh pemesan lain.' });
-            return;
-        }
         const existingHold = await client.query(`SELECT id_pembayaran FROM pembayaran WHERE id_jadwal = $1 AND tanggal_main = $2 AND status = 'pending'`, [id_jadwal, tanggal_main]);
-        if (existingHold.rows.length > 0) {
+        const ketersediaanError = periksaKetersediaanSesi({
+            jadwalStatus: jadwal.status,
+            adaPesananAktif: existingBooking.rows.length > 0,
+            adaTahananPembayaran: existingHold.rows.length > 0,
+        });
+        if (ketersediaanError) {
             await client.query('ROLLBACK');
-            res.status(409).json({ error: 'Slot sedang dalam proses pembayaran oleh pengunjung lain.' });
+            res.status(409).json({ error: ketersediaanError });
             return;
         }
         const tarifRes = await client.query("SELECT nilai FROM pengaturan WHERE kunci = 'tarif_visit_per_jam'");
@@ -636,7 +760,7 @@ publicRouter.get('/pembayaran/:orderId/status', async (req, res) => {
             if (pay.status === 'paid' || outcome === 'paid') {
                 const booking = await finalizePaidTransaction(client, pay, outcome === 'paid' ? gatewayStatus : null, outcome === 'paid' ? (gatewayStatus?.transaction_id ?? null) : pay.referensi_gateway);
                 await client.query('COMMIT');
-                res.json({ status: 'paid', pesanan: booking });
+                res.json({ status: 'paid', pemesanan: booking });
                 return;
             }
             if (pay.status !== 'pending') {
@@ -718,7 +842,7 @@ publicRouter.post('/pembayaran/:orderId/batalkan', async (req, res) => {
                         res.status(409).json({
                             error: 'Pembayaran sudah berhasil terkonfirmasi di Midtrans dan tidak dapat dibatalkan.',
                             status: 'paid',
-                            pesanan: booking,
+                            pemesanan: booking,
                         });
                         return;
                     }

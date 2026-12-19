@@ -11,7 +11,11 @@ import { JadwalLapanganPage } from './pages/public/JadwalLapanganPage';
 import { PembayaranBerhasilPage } from './pages/public/PembayaranBerhasilPage';
 import { PembayaranQrisPage } from './pages/public/PembayaranQrisPage';
 import { ProfilLapanganPage } from './pages/public/ProfilLapanganPage';
-import { ambilProfil, fetchPublicBootstrap } from './services/publicApi';
+import {
+  ambilFasilitas,
+  ambilProfil,
+  fetchPublicBootstrap,
+} from './services/publicApi';
 import type {
   PembayaranQris,
   PemesananSuccess,
@@ -91,6 +95,22 @@ export function lihatProfilLapangan(
   );
 }
 
+export function lihatFasilitasLapangan(
+  bootstrap: PublicBootstrapData,
+): React.ReactElement {
+  return (
+    <PublicLayout bootstrap={bootstrap}>
+      <FasilitasLapanganPage fasilitas={ambilFasilitas(bootstrap)} />
+    </PublicLayout>
+  );
+}
+
+export function tampilkanFasilitasLapangan(
+  bootstrap: PublicBootstrapData,
+): React.ReactElement {
+  return lihatFasilitasLapangan(bootstrap);
+}
+
 const AppRoutes: React.FC<{ bootstrap: PublicBootstrapData }> = ({ bootstrap }) => {
   const location = useLocation();
   const [selectedSlot, setSelectedSlot] = useState<SelectedBookingSlot | null>(() =>
@@ -132,11 +152,7 @@ const AppRoutes: React.FC<{ bootstrap: PublicBootstrapData }> = ({ bootstrap }) 
       <Route path="/profil" element={lihatProfilLapangan(bootstrap)} />
       <Route
         path="/fasilitas"
-        element={
-          <PublicLayout bootstrap={bootstrap}>
-            <FasilitasLapanganPage fasilitas={bootstrap.fasilitas} />
-          </PublicLayout>
-        }
+        element={tampilkanFasilitasLapangan(bootstrap)}
       />
       <Route
         path="/jadwal"

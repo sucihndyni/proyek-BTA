@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { fetchAdminDashboard } from '../../services/adminApi';
+import { lihatDashboard } from '../../services/adminApi';
 import type { AdminDashboardSummary } from '../../types/admin';
 import { formatFullDateId } from '../../utils/dateFormat';
 
@@ -13,7 +13,7 @@ export const AdminDashboardPage: React.FC = () => {
     setIsLoading(true);
     setErrorMessage('');
     try {
-      const summary = await fetchAdminDashboard();
+      const summary = await lihatDashboard();
       setData(summary);
     } catch (error) {
       setErrorMessage(

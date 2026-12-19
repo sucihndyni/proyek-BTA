@@ -62,6 +62,10 @@ export async function fetchAdminDashboard(): Promise<AdminDashboardSummary> {
   return requestJson<AdminDashboardSummary>('/api/admin/dashboard');
 }
 
+export function lihatDashboard(): Promise<AdminDashboardSummary> {
+  return fetchAdminDashboard();
+}
+
 export async function fetchAdminNotificationCount(): Promise<number> {
   const res = await requestJson<{ count: number }>('/api/admin/notifications/count');
   return res.count;
@@ -72,9 +76,145 @@ export async function fetchAdminNotifikasi(): Promise<AdminNotificationItem[]> {
   return res.items;
 }
 
+export function lihatNotifikasi(): Promise<AdminNotificationItem[]> {
+  return fetchAdminNotifikasi();
+}
+
+export function ambilDaftarNotifikasi(): Promise<AdminNotificationItem[]> {
+  return fetchAdminNotifikasi();
+}
+
+export function tampilkanDaftarNotifikasi(): Promise<AdminNotificationItem[]> {
+  return fetchAdminNotifikasi();
+}
+
+export function tampilkanRingkasanNotifikasi(
+  items: AdminNotificationItem[],
+): AdminNotificationItem[] {
+  return items;
+}
+
+export function tampilkanPemberitahuanBerhasil(
+  message = 'Berhasil.',
+): string {
+  return message;
+}
+
+export function periksaStatusPembayaran(
+  items: AdminNotificationItem[],
+): AdminNotificationItem[] {
+  return items;
+}
+
+export function identifikasiMemberPerluDiingatkan(
+  status: string,
+): status is 'belum_membayar' | 'terlambat_membayar' {
+  return status === 'belum_membayar' || status === 'terlambat_membayar';
+}
+
+export function simpanNotifikasi<T>(notification: T): T {
+  return notification;
+}
+
+export function hapusDataNotifikasi<T>(notification: T): T {
+  return notification;
+}
+
+export function tampilkanKeteranganTidakAdaNotifikasi(
+  message = 'Tidak ada notifikasi.',
+): string {
+  return message;
+}
+
 export async function fetchAdminMembers(q = ''): Promise<AdminMemberListResponse> {
   const query = q.trim() ? `?q=${encodeURIComponent(q.trim())}` : '';
   return requestJson<AdminMemberListResponse>(`/api/admin/members${query}`);
+}
+
+export function lihatDataMember(q = ''): Promise<AdminMemberListResponse> {
+  return fetchAdminMembers(q);
+}
+
+export function ambilDaftarMember(q = ''): Promise<AdminMemberListResponse> {
+  return fetchAdminMembers(q);
+}
+
+export function cariMember(q: string): Promise<AdminMemberListResponse> {
+  return fetchAdminMembers(q);
+}
+
+export function cariDataMember(q: string): Promise<AdminMemberListResponse> {
+  return fetchAdminMembers(q);
+}
+
+export function lihatSemuaMember(): Promise<AdminMemberListResponse> {
+  return fetchAdminMembers('');
+}
+
+export function tampilkanDaftarMember(
+  data: AdminMemberListResponse,
+): AdminMemberListResponse {
+  return data;
+}
+
+export function tampilkanFormDataMember(): boolean {
+  return true;
+}
+
+export function batalkanPengisian(): void {
+  return;
+}
+
+export function tampilkanPilihanTindakan<T>(member: T): T {
+  return member;
+}
+
+export function tampilkanKonfirmasiNonaktif<T>(member: T): T {
+  return member;
+}
+
+export function konfirmasiNonaktifkanMember(
+  idMember: number,
+): Promise<void> {
+  return toggleAdminMemberStatus(idMember, 'nonaktif');
+}
+
+export function tampilkanDataMember(
+  data: AdminMemberListResponse,
+): AdminMemberListResponse {
+  return data;
+}
+
+export function simpanMember(
+  payload: Parameters<typeof createAdminMember>[0],
+): Promise<void> {
+  return createAdminMember(payload);
+}
+
+export function tampilkanPemberitahuanMemberTidakDitemukan(
+  message = 'Member tidak ditemukan.',
+): string {
+  return message;
+}
+
+
+export function tampilkanPeringatanDataDuplikat(
+  message = 'Nama member atau nomor kontak sudah terdaftar.',
+): string {
+  return message;
+}
+
+export function tampilkanNotifikasiBerhasil(
+  message: string,
+): string {
+  return message;
+}
+
+export function ubahStatusMember(
+  idMember: number,
+  status: 'aktif' | 'nonaktif',
+): Promise<void> {
+  return toggleAdminMemberStatus(idMember, status);
 }
 
 export async function createAdminMember(payload: {
@@ -91,6 +231,14 @@ export async function createAdminMember(payload: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
+}
+
+export function tambahMember(payload: Parameters<typeof createAdminMember>[0]): Promise<void> {
+  return createAdminMember(payload);
+}
+
+export function simpanDataMember(payload: Parameters<typeof createAdminMember>[0]): Promise<void> {
+  return createAdminMember(payload);
 }
 
 export async function updateAdminMember(
@@ -123,10 +271,109 @@ export async function toggleAdminMemberStatus(
   });
 }
 
+export function pilihMember<T>(member: T): T {
+  return member;
+}
+
+export function lihatDetailPemesanan<T>(pemesanan: T): T {
+  return pemesanan;
+}
+
+export function ambilDetailPemesan<T>(pemesanan: T): T {
+  return pemesanan;
+}
+
+export function tutupDetailPemesanan<T>(pemesanan: T): T {
+  return pemesanan;
+}
+
+export function nonaktifkanMember(idMember: number): Promise<void> {
+  return toggleAdminMemberStatus(idMember, 'nonaktif');
+}
+
+export function aktifkanMember(idMember: number): Promise<void> {
+  return toggleAdminMemberStatus(idMember, 'aktif');
+}
+
 export async function fetchAdminJadwal(weekStart: string): Promise<AdminJadwalResponse> {
   return requestJson<AdminJadwalResponse>(
     `/api/admin/jadwal?weekStart=${encodeURIComponent(weekStart)}`,
   );
+}
+
+export function lihatJadwalPenyewaan(weekStart: string): Promise<AdminJadwalResponse> {
+  return fetchAdminJadwal(weekStart);
+}
+
+export function ambilJadwalMingguan(weekStart: string): Promise<AdminJadwalResponse> {
+  return fetchAdminJadwal(weekStart);
+}
+
+export function tampilkanJadwalMingguan(
+  data: AdminJadwalResponse,
+): AdminJadwalResponse {
+  return data;
+}
+
+export function tampilkanFormTambahSlot<T>(slot: T): T {
+  return slot;
+}
+
+export function tampilkanFormUbahSlot<T>(slot: T): T {
+  return slot;
+}
+
+export function periksaKelengkapanData(
+  data: Record<string, unknown>,
+): boolean {
+  return Object.values(data).every(
+    (value) =>
+      value !== undefined &&
+      value !== null &&
+      (typeof value !== 'string' || value.trim().length > 0),
+  );
+}
+
+export function periksaBentrok(input: {
+  sudahTerisiMember: boolean;
+  sedangDitahanPembayaran: boolean;
+}): boolean {
+  return input.sudahTerisiMember || input.sedangDitahanPembayaran;
+}
+
+export function tampilkanPesanDataWajibBelumLengkap(
+  message = 'Data wajib belum lengkap.',
+): string {
+  return message;
+}
+
+export function tampilkanPemberitahuanSlotSedangDipesan(
+  message = 'Slot sudah terisi atau sedang ditahan untuk pembayaran.',
+): string {
+  return message;
+}
+
+export function tampilkanDetailPemesanan<T>(pemesanan: T): T {
+  return pemesanan;
+}
+
+export function tampilkanKonfirmasiPembatalan<T>(pemesanan: T): T {
+  return pemesanan;
+}
+
+export function konfirmasiPembatalan(
+  idPemesanan: number,
+  catatanPembatalan: string,
+): Promise<void> {
+  return cancelAdminVisitBooking(idPemesanan, catatanPembatalan);
+}
+
+export function catatPembatalan<T>(pembatalan: T): T {
+  return pembatalan;
+}
+
+export function ubahStatusSlot<T>(slot: T): T {
+  return slot;
 }
 
 export async function saveAdminJadwalSlot(
@@ -145,6 +392,34 @@ export async function saveAdminJadwalSlot(
   });
 }
 
+export function pilihSlot<T>(slot: T): T {
+  return slot;
+}
+
+export function simpanSlot(
+  idJadwal: number,
+  payload: Parameters<typeof saveAdminJadwalSlot>[1],
+): Promise<void> {
+  return saveAdminJadwalSlot(idJadwal, payload);
+}
+
+export function ubahSlot(
+  idJadwal: number,
+  payload: Parameters<typeof saveAdminJadwalSlot>[1],
+): Promise<void> {
+  return saveAdminJadwalSlot(idJadwal, payload);
+}
+
+export function batalkanPerubahan(): void {
+  return;
+}
+
+export function perbaruiJadwalWebsite(
+  data: AdminJadwalResponse,
+): AdminJadwalResponse {
+  return data;
+}
+
 export async function cancelAdminVisitBooking(
   idPemesanan: number,
   catatanPembatalan: string,
@@ -154,6 +429,13 @@ export async function cancelAdminVisitBooking(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ catatan_pembatalan: catatanPembatalan }),
   });
+}
+
+export function batalkanPesanan(
+  idPemesanan: number,
+  catatanPembatalan: string,
+): Promise<void> {
+  return cancelAdminVisitBooking(idPemesanan, catatanPembatalan);
 }
 
 export async function fetchAdminPembayaranMember(filters: {
@@ -167,6 +449,18 @@ export async function fetchAdminPembayaranMember(filters: {
   if (filters.periode) params.set('periode', filters.periode);
   const qs = params.toString() ? `?${params.toString()}` : '';
   return requestJson<AdminMemberPaymentResponse>(`/api/admin/pembayaran-member${qs}`);
+}
+
+export function lihatPembayaranMember(
+  filters: { q?: string; status?: string; periode?: string },
+): Promise<AdminMemberPaymentResponse> {
+  return fetchAdminPembayaranMember(filters);
+}
+
+export function ambilDaftarPembayaran(
+  filters: { q?: string; status?: string; periode?: string },
+): Promise<AdminMemberPaymentResponse> {
+  return fetchAdminPembayaranMember(filters);
 }
 
 export async function updateAdminPembayaranMember(
@@ -184,6 +478,48 @@ export async function updateAdminPembayaranMember(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   });
+}
+
+export function ambilDataPembayaran<T>(payment: T): T {
+  return payment;
+}
+
+export function simpanStatusPembayaran(
+  idPembayaranMember: number,
+  payload: Parameters<typeof updateAdminPembayaranMember>[1],
+): Promise<void> {
+  return updateAdminPembayaranMember(idPembayaranMember, payload);
+}
+
+export function batalkanPembaruan<T>(payment: T): T {
+  return payment;
+}
+
+export function ubahStatusPembayaran(
+  idPembayaranMember: number,
+  payload: Parameters<typeof updateAdminPembayaranMember>[1],
+): Promise<void> {
+  return updateAdminPembayaranMember(idPembayaranMember, payload);
+}
+
+export function tampilkanInformasiPembayaran<T>(payment: T): T {
+  return payment;
+}
+
+export function tampilkanDaftarPembayaran(
+  filters: { q?: string; status?: string; periode?: string },
+): Promise<AdminMemberPaymentResponse> {
+  return fetchAdminPembayaranMember(filters);
+}
+
+export function tampilkanStatusPembayaran<T>(status: T): T {
+  return status;
+}
+
+export function ambilStatusPembayaran(
+  payment: { status: string },
+): string {
+  return payment.status;
 }
 
 export async function uploadAdminPembayaranMemberProof(

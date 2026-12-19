@@ -3,10 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { X } from 'lucide-react';
 import { AdminToast, type AdminToastState } from '../../components/admin/AdminToast';
 import {
-  fetchAdminPembayaranMember,
   getAdminPembayaranMemberProofUrl,
   isUploadedAdminPembayaranMemberProof,
-  updateAdminPembayaranMember,
+  lihatPembayaranMember,
+  simpanStatusPembayaran,
   uploadAdminPembayaranMemberProof,
 } from '../../services/adminApi';
 import type {
@@ -81,20 +81,20 @@ function renderStatusBadge(
 ): React.ReactNode {
   if (status === 'sudah_membayar') {
     return (
-      <span className="inline-flex items-center rounded-[8px] bg-[#ddf1e4] px-3 py-1 text-[12px] font-medium text-[#1b6b3a]">
+      <span className="inline-flex h-[36px] w-[147px] items-center justify-center rounded-[10px] bg-[#ddf1e4] px-[10px] text-[12px] font-normal text-[#1b6b3a]">
         Sudah Membayar
       </span>
     );
   }
   if (status === 'terlambat_membayar') {
     return (
-      <span className="inline-flex items-center rounded-[8px] bg-[#fdecea] px-3 py-1 text-[12px] font-medium text-[#b42318]">
+      <span className="inline-flex h-[36px] w-[147px] items-center justify-center rounded-[10px] bg-[#fdecea] px-[10px] text-[12px] font-normal text-[#b42318]">
         Terlambat Membayar
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center rounded-[8px] bg-[#fff1d1] px-3 py-1 text-[12px] font-medium text-[#8a5a00]">
+    <span className="inline-flex h-[36px] w-[147px] items-center justify-center rounded-[10px] bg-[#fff1d1] px-[10px] text-[12px] font-normal text-[#8a5a00]">
       Belum Membayar
     </span>
   );
@@ -166,7 +166,7 @@ export const AdminPembayaranMemberPage: React.FC<
     setIsLoading(true);
     setErrorMessage('');
     try {
-      const response = await fetchAdminPembayaranMember({
+      const response = await lihatPembayaranMember({
         q: debouncedQuery,
         status: statusFilter,
         periode: periodeFilter,
@@ -274,7 +274,7 @@ export const AdminPembayaranMemberPage: React.FC<
         setIsUploadingProof(false);
       }
 
-      await updateAdminPembayaranMember(selectedItem.id_pembayaran_member, {
+      await simpanStatusPembayaran(selectedItem.id_pembayaran_member, {
         status: editStatus,
         tanggal_bayar: editStatus === 'sudah_membayar' ? tanggalBayar : null,
         metode_bayar:
@@ -307,50 +307,44 @@ export const AdminPembayaranMemberPage: React.FC<
       <AdminToast toast={toast} onClose={() => setToast(null)} />
 
       <div>
-        <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#14231c] md:text-[28px]">
+        <h1 className="m-0 text-[28px] font-semibold leading-[36px] text-[#1c2b24]">
           Pembayaran Member
         </h1>
-        <p className="mt-1 text-[14px] text-[#566359]">
+        <p className="mb-0 mt-0 text-[14px] leading-[20px] text-[#566359]">
           Kelola iuran dan perbarui status pembayaran member.
         </p>
       </div>
 
       {/* 3 Summary Cards */}
-      <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <div className="rounded-[16px] border border-[#dde1d8] bg-white p-5">
-          <p className="m-0 text-[13px] font-medium text-[#566359]">Sudah Membayar</p>
-          <p className="mt-2.5 mb-0 flex items-baseline gap-1.5">
-            <span className="text-[28px] font-bold leading-none text-[#1b6b3a]">
-              {data?.summary.sudah_membayar ?? 0}
-            </span>
-            <span className="text-[13px] text-[#566359]">member</span>
+      <div className="mt-6 flex flex-col gap-4 sm:flex-row">
+        <div className="relative h-[80px] w-full rounded-[12px] border border-[#dde1d8] bg-white sm:w-[368px]">
+          <p className="absolute left-[15px] top-[11px] m-0 text-[14px] font-semibold leading-[20px] text-[#566359]">Sudah Membayar</p>
+          <p className="absolute left-[15px] top-[39px] m-0 text-[20px] font-semibold leading-[28px] text-[#1b6b3a]">
+            {data?.summary.sudah_membayar ?? 0}
           </p>
+          <p className="absolute left-[37px] top-[47px] m-0 text-[12px] leading-[16px] text-[#566359]">member</p>
         </div>
 
-        <div className="rounded-[16px] border border-[#dde1d8] bg-white p-5">
-          <p className="m-0 text-[13px] font-medium text-[#566359]">Belum Membayar</p>
-          <p className="mt-2.5 mb-0 flex items-baseline gap-1.5">
-            <span className="text-[28px] font-bold leading-none text-[#8a5a00]">
-              {data?.summary.belum_membayar ?? 0}
-            </span>
-            <span className="text-[13px] text-[#566359]">member</span>
+        <div className="relative h-[80px] w-full rounded-[12px] border border-[#dde1d8] bg-white sm:w-[368px]">
+          <p className="absolute left-[15px] top-[11px] m-0 text-[14px] font-semibold leading-[20px] text-[#566359]">Belum Membayar</p>
+          <p className="absolute left-[15px] top-[39px] m-0 text-[20px] font-semibold leading-[28px] text-[#8a5a00]">
+            {data?.summary.belum_membayar ?? 0}
           </p>
+          <p className="absolute left-[36px] top-[47px] m-0 text-[12px] leading-[16px] text-[#566359]">member</p>
         </div>
 
-        <div className="rounded-[16px] border border-[#dde1d8] bg-white p-5">
-          <p className="m-0 text-[13px] font-medium text-[#566359]">Terlambat Membayar</p>
-          <p className="mt-2.5 mb-0 flex items-baseline gap-1.5">
-            <span className="text-[28px] font-bold leading-none text-[#b42318]">
-              {data?.summary.terlambat_membayar ?? 0}
-            </span>
-            <span className="text-[13px] text-[#566359]">member</span>
+        <div className="relative h-[80px] w-full rounded-[12px] border border-[#dde1d8] bg-white sm:w-[368px]">
+          <p className="absolute left-[15px] top-[11px] m-0 text-[14px] font-semibold leading-[20px] text-[#566359]">Terlambat Membayar</p>
+          <p className="absolute left-[15px] top-[39px] m-0 text-[20px] font-semibold leading-[28px] text-[#b42318]">
+            {data?.summary.terlambat_membayar ?? 0}
           </p>
+          <p className="absolute left-[36px] top-[47px] m-0 text-[12px] leading-[16px] text-[#566359]">member</p>
         </div>
       </div>
 
       {/* Filters */}
       <div className="mt-6 flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative flex-1">
+        <div className="relative w-full lg:w-[348px]">
           <img
             src="/assets/icon-search.svg"
             alt=""
@@ -366,12 +360,12 @@ export const AdminPembayaranMemberPage: React.FC<
                 setSearchParams({});
               }
             }}
-            placeholder="Cari nama member atau penanggung jawab"
-            className="h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white pl-11 pr-4 text-[14px] text-[#14231c] placeholder:text-[#868e87] focus:border-[#1f4d36] focus:outline-none"
+            placeholder="Cari nama member atau nomor kontak"
+            className="h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white pl-11 pr-4 text-[14px] text-[#566359] placeholder:text-[#566359] focus:border-[#1f4d36] focus:outline-none"
           />
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:flex">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:ml-auto lg:flex">
           <select
             aria-label="Filter status pembayaran"
             value={statusFilter}
@@ -379,7 +373,7 @@ export const AdminPembayaranMemberPage: React.FC<
               setStatusFilter(e.target.value);
               setCurrentPage(1);
             }}
-            className="h-[48px] rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none lg:w-[200px]"
+            className="h-[48px] rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] text-[#566359] focus:border-[#1f4d36] focus:outline-none lg:w-[232px]"
           >
             <option value="">Semua status</option>
             <option value="sudah_membayar">Sudah Membayar</option>
@@ -394,7 +388,7 @@ export const AdminPembayaranMemberPage: React.FC<
               setPeriodeFilter(e.target.value);
               setCurrentPage(1);
             }}
-            className="h-[48px] rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none lg:w-[190px]"
+            className="h-[48px] rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] text-[#566359] focus:border-[#1f4d36] focus:outline-none lg:w-[232px]"
           >
             <option value="">Semua periode</option>
             {(data?.periodes ?? []).map((periode) => (
@@ -406,7 +400,7 @@ export const AdminPembayaranMemberPage: React.FC<
         </div>
       </div>
 
-      <p className="mt-3 text-[13px] text-[#566359]">
+      <p className="mb-0 mt-4 text-[13px] leading-[20px] text-[#566359]">
         Perbarui status pembayaran dengan mengklik baris member.
       </p>
 
@@ -417,7 +411,7 @@ export const AdminPembayaranMemberPage: React.FC<
       )}
 
       {/* Table */}
-      <div className="mt-3 overflow-hidden rounded-[12px] border border-[#dde1d8] bg-white">
+      <div className="mt-4 h-[552px] overflow-hidden rounded-[12px] border border-[#dde1d8] bg-white">
         {isLoading ? (
           <div className="space-y-3 p-6">
             {[1, 2, 3, 4].map((row) => (
@@ -447,22 +441,22 @@ export const AdminPembayaranMemberPage: React.FC<
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left">
+              <table className="w-full table-fixed border-collapse text-left">
                 <thead>
                   <tr className="border-b border-[#dde1d8] bg-[#f4f5f1]">
-                    <th className="px-6 py-3.5 text-[12px] font-medium text-[#566359]">
+                    <th className="h-[47px] w-[276px] px-6 py-0 text-[14px] font-semibold text-[#566359]">
                       Nama Member
                     </th>
-                    <th className="px-6 py-3.5 text-[12px] font-medium text-[#566359]">
+                    <th className="h-[47px] w-[224px] px-6 py-0 text-[14px] font-semibold text-[#566359]">
                       Nomor Kontak
                     </th>
-                    <th className="px-6 py-3.5 text-[12px] font-medium text-[#566359]">
+                    <th className="h-[47px] w-[180px] px-6 py-0 text-[14px] font-semibold text-[#566359]">
                       Periode
                     </th>
-                    <th className="px-6 py-3.5 text-[12px] font-medium text-[#566359]">
+                    <th className="h-[47px] w-[180px] px-6 py-0 text-[14px] font-semibold text-[#566359]">
                       Nominal
                     </th>
-                    <th className="px-6 py-3.5 text-[12px] font-medium text-[#566359]">
+                    <th className="h-[47px] w-[276px] px-0 py-0 text-[14px] font-semibold text-[#566359]">
                       Status
                     </th>
                   </tr>
@@ -474,24 +468,26 @@ export const AdminPembayaranMemberPage: React.FC<
                       onClick={() => openDrawer(item)}
                       className="cursor-pointer transition hover:bg-[#fafaf8]"
                     >
-                      <td className="px-6 py-4">
-                        <p className="text-[14px] font-semibold text-[#14231c]">
+                      <td className="h-[56px] px-6 py-0">
+                        <p className="m-0 text-[14px] font-semibold leading-[20px] text-[#14231c]">
                           {item.nama_member}
                         </p>
-                        <p className="mt-0.5 text-[12px] text-[#566359]">
+                        <p className="mt-0.5 mb-0 text-[12px] leading-[16px] text-[#566359]">
                           {item.nama_penanggung_jawab}
                         </p>
                       </td>
-                      <td className="px-6 py-4 text-[14px] text-[#566359]">
+                      <td className="h-[56px] px-6 py-0 text-[14px] text-[#566359]">
                         {item.kontak}
                       </td>
-                      <td className="px-6 py-4 text-[14px] text-[#14231c]">
+                      <td className="h-[56px] px-6 py-0 text-[14px] text-[#14231c]">
                         {formatPeriodeLabel(item.periode)}
                       </td>
-                      <td className="px-6 py-4 text-[14px] font-semibold text-[#14231c]">
+                      <td className="h-[56px] px-6 py-0 text-[14px] font-normal text-[#14231c]">
                         {formatRupiah(item.nominal)}
                       </td>
-                      <td className="px-6 py-4">{renderStatusBadge(item.status)}</td>
+                      <td className="h-[56px] px-0 py-0">
+                        {renderStatusBadge(item.status)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -499,8 +495,8 @@ export const AdminPembayaranMemberPage: React.FC<
             </div>
 
             {/* Pagination */}
-            <div className="flex flex-col gap-3 border-t border-[#dde1d8] bg-[#fafaf8] px-6 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-[12px] text-[#566359]">
+            <div className="flex h-[48px] flex-col gap-3 border-t border-[#dde1d8] bg-[#fafaf8] px-6 sm:flex-row sm:items-center sm:justify-between">
+              <p className="m-0 text-[12px] text-[#566359]">
                 Menampilkan {(safePage - 1) * PAGE_SIZE + 1}–
                 {Math.min(safePage * PAGE_SIZE, items.length)} dari {items.length} tagihan
               </p>

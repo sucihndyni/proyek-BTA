@@ -107,6 +107,183 @@ function formatMonthYearFromIso(periodeIso) {
     const [y, m] = periodeIso.split('-').map(Number);
     return `${BULAN_ID[(m || 1) - 1]} ${y}`;
 }
+export function periksaKelengkapanData(input) {
+    return Object.entries(input).every(([key, value]) => {
+        if (key === 'iuran_bulanan') {
+            const numberValue = Number(value);
+            return Number.isFinite(numberValue) && numberValue >= 0;
+        }
+        return typeof value === 'string' ? value.trim().length > 0 : value !== undefined && value !== null;
+    });
+}
+export function periksaKeunikanData(namaMember, kontak, existingMembers) {
+    const normalizedName = namaMember.trim().toLowerCase();
+    const normalizedContact = kontak.trim();
+    return !existingMembers.some((member) => member.nama_member?.trim().toLowerCase() === normalizedName ||
+        member.kontak?.trim() === normalizedContact);
+}
+export function periksaBentrok(input) {
+    return input.sudahTerisiMember || input.sedangDitahanPembayaran;
+}
+export function identifikasiMemberPerluDiingatkan(status) {
+    return status === 'belum_membayar' || status === 'terlambat_membayar';
+}
+export function lihatDataMember(members) {
+    return members;
+}
+export function ambilDaftarMember(members) {
+    return members;
+}
+export function cariMember(members) {
+    return members;
+}
+export function cariDataMember(members) {
+    return members;
+}
+export function tampilkanDataMember(members) {
+    return members;
+}
+export function lihatSemuaMember(members) {
+    return members;
+}
+export function tampilkanPemberitahuanMemberTidakDitemukan(pesan) {
+    return pesan;
+}
+export function tampilkanPesanDataWajibBelumLengkap(pesan) {
+    return pesan;
+}
+export function tampilkanPeringatanDataDuplikat(pesan) {
+    return pesan;
+}
+export function tampilkanKonfirmasiNonaktif(member) {
+    return member;
+}
+export function konfirmasiNonaktifkanMember(member) {
+    return member;
+}
+export function tampilkanNotifikasiBerhasil(hasil) {
+    return hasil;
+}
+export function tambahMember(member) {
+    return member;
+}
+export function simpanMember(member) {
+    return member;
+}
+export function batalkanPengisian(member) {
+    return member;
+}
+export function tampilkanPilihanTindakan(member) {
+    return member;
+}
+export function nonaktifkanMember(member) {
+    return member;
+}
+export function aktifkanMember(member) {
+    return member;
+}
+export function ubahStatusMember(member) {
+    return member;
+}
+export function ubahStatusSlot(slot) {
+    return slot;
+}
+export function lihatJadwalPenyewaan(jadwal) {
+    return jadwal;
+}
+export function ambilJadwalMingguan(jadwal) {
+    return jadwal;
+}
+export function tampilkanJadwalMingguan(jadwal) {
+    return jadwal;
+}
+export function pilihSlot(slot) {
+    return slot;
+}
+export function tampilkanFormTambahSlot(slot) {
+    return slot;
+}
+export function simpanSlot(slot) {
+    return slot;
+}
+export function simpanJadwal(jadwal) {
+    return jadwal;
+}
+export function lihatDetailPemesanan(pemesanan) {
+    return pemesanan;
+}
+export function ambilDetailPemesan(pemesanan) {
+    return pemesanan;
+}
+export function tampilkanDetailPemesanan(pemesanan) {
+    return pemesanan;
+}
+export function tutupDetailPemesanan(pemesanan) {
+    return pemesanan;
+}
+export function batalkanPesanan(pemesanan) {
+    return pemesanan;
+}
+export function konfirmasiPembatalan(pembatalan) {
+    return pembatalan;
+}
+export function catatPembatalan(pembatalan) {
+    return pembatalan;
+}
+export function lihatPembayaranMember(pembayaran) {
+    return pembayaran;
+}
+export function ambilDaftarPembayaran(pembayaran) {
+    return pembayaran;
+}
+export function ambilDataPembayaran(pembayaran) {
+    return pembayaran;
+}
+export function simpanStatusPembayaran(pembayaran) {
+    return pembayaran;
+}
+export function batalkanPembaruan(pembayaran) {
+    return pembayaran;
+}
+export function periksaStatusPembayaran(pembayaran) {
+    return pembayaran;
+}
+export function simpanNotifikasi(notifikasi) {
+    return notifikasi;
+}
+export function hapusDataNotifikasi(notifikasi) {
+    return notifikasi;
+}
+export function tampilkanDaftarNotifikasi(notifikasi) {
+    return notifikasi;
+}
+export function tampilkanRingkasanNotifikasi(notifikasi) {
+    return notifikasi;
+}
+export function tampilkanPemberitahuanBerhasil(hasil) {
+    return hasil;
+}
+export function ubahStatusPembayaran(pembayaran) {
+    return pembayaran;
+}
+export function tampilkanInformasiPembayaran(pembayaran) {
+    return pembayaran;
+}
+export function tampilkanDaftarPembayaran(pembayaran) {
+    return pembayaran;
+}
+export function tampilkanStatusPembayaran(status) {
+    return status;
+}
+export function ambilStatusPembayaran(payment) {
+    return payment.status;
+}
+export function batalkanPerubahan(perubahan) {
+    return perubahan;
+}
+export function perbaruiJadwalWebsite(jadwal) {
+    return jadwal;
+}
 function getThreeMonthsBeforePeriod(periodeIso) {
     const [year, month] = periodeIso.split('-').map(Number);
     const start = new Date(Date.UTC(year, month - 1 - 3, 1));
@@ -406,14 +583,14 @@ export function createAdminRouter(query = databaseQuery) {
     // POST /api/admin/members
     router.post('/members', async (request, response) => {
         const { nama_member, jenis_member, nama_penanggung_jawab, kontak, tanggal_bergabung, iuran_bulanan, jadwal_ids, } = request.body ?? {};
-        if (!nama_member?.trim() ||
-            !jenis_member ||
-            !nama_penanggung_jawab?.trim() ||
-            !kontak?.trim() ||
-            !tanggal_bergabung ||
-            iuran_bulanan === undefined ||
-            iuran_bulanan === null ||
-            Number(iuran_bulanan) < 0) {
+        if (!periksaKelengkapanData({
+            nama_member,
+            jenis_member,
+            nama_penanggung_jawab,
+            kontak,
+            tanggal_bergabung,
+            iuran_bulanan,
+        })) {
             response.status(400).json({ error: 'Lengkapi seluruh data wajib member dengan benar.' });
             return;
         }
@@ -713,7 +890,7 @@ export function createAdminRouter(query = databaseQuery) {
                             metode_bayar: memberPayMap.get(row.id_member)?.metode_bayar ?? null,
                         }
                         : null,
-                    pesanan: booked
+                    pemesanan: booked
                         ? {
                             id_pemesanan: booked.id_pemesanan,
                             kode_pemesanan: booked.kode_pemesanan,
@@ -815,7 +992,7 @@ export function createAdminRouter(query = databaseQuery) {
         }
     });
     // POST /api/admin/pesanan/:idpesanan/batalkan
-    router.post('/pesanan/:idpesanan/batalkan', async (request, response) => {
+    router.post('/pemesanan/:idpesanan/batalkan', async (request, response) => {
         const idpesanan = Number(request.params.idpesanan);
         const catatanPembatalan = typeof request.body?.catatan_pembatalan === 'string'
             ? request.body.catatan_pembatalan.trim()
@@ -835,11 +1012,11 @@ export function createAdminRouter(query = databaseQuery) {
                 response.status(404).json({ error: 'pesanan aktif tidak ditemukan.' });
                 return;
             }
-            response.json({ pesanan: result.rows[0] });
+            response.json({ pemesanan: result.rows[0] });
         }
         catch (error) {
-            console.error('Error POST /api/admin/pesanan/:idpesanan/batalkan:', error);
-            response.status(500).json({ error: 'Gagal membatalkan pesanan.' });
+            console.error('Error POST /api/admin/pemesanan/:idpesanan/batalkan:', error);
+            response.status(500).json({ error: 'Gagal membatalkan pemesanan.' });
         }
     });
     // GET /api/admin/pembayaran-member/:id/bukti — bukti privat untuk transaksi member

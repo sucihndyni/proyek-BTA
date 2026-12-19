@@ -60,6 +60,201 @@ function isValidIndonesianWhatsapp(value: string): boolean {
   return /^(\+62|62|0)8[0-9]{7,12}$/.test(cleaned);
 }
 
+export function validasiDataPemesan(
+  namaPemesan: unknown,
+  noWhatsapp: unknown,
+): boolean {
+  return (
+    typeof namaPemesan === 'string' &&
+    namaPemesan.trim().length >= 2 &&
+    typeof noWhatsapp === 'string' &&
+    isValidIndonesianWhatsapp(noWhatsapp)
+  );
+}
+
+export function periksaTautan(kontak: { tautan_whatsapp?: unknown } | null): boolean {
+  return (
+    typeof kontak?.tautan_whatsapp === 'string' &&
+    kontak.tautan_whatsapp.trim().length > 0
+  );
+}
+
+export function ambilTautan(kontak: { tautan_whatsapp?: unknown } | null): string {
+  return periksaTautan(kontak)
+    ? String(kontak?.tautan_whatsapp)
+    : 'https://wa.me/62895800790200';
+}
+
+export function periksaKetersediaanSesi(input: {
+  jadwalStatus: string;
+  adaPesananAktif: boolean;
+  adaTahananPembayaran: boolean;
+}): string | null {
+  if (input.jadwalStatus === 'terisi_member') {
+    return 'Jadwal ini digunakan member tetap.';
+  }
+  if (input.adaPesananAktif) {
+    return 'Slot sudah terisi oleh pemesan lain.';
+  }
+  if (input.adaTahananPembayaran) {
+    return 'Slot sedang dalam proses pembayaran oleh pengunjung lain.';
+  }
+  return null;
+}
+
+export function lihatJadwalLapangan(
+  weekStart: string,
+): string {
+  return isValidDateStr(weekStart) ? weekStart : getCurrentMondayIso();
+}
+
+export function ambilJadwalMingguan(
+  weekStart: string,
+): string {
+  return lihatJadwalLapangan(weekStart);
+}
+
+export function ambilJadwalTanggal(
+  datesByHari: Record<string, string>,
+  hari: string,
+): string {
+  return datesByHari[hari] ?? '';
+}
+
+export function perbaruiJadwal<T>(jadwal: T): T {
+  return jadwal;
+}
+
+export function tahanSesi<T>(jadwal: T): T {
+  return jadwal;
+}
+
+export function buatQRIS<T>(payment: T): T {
+  return payment;
+}
+
+export function kirimKonfirmasiPembayaran<T>(gatewayPayload: T): T {
+  return gatewayPayload;
+}
+
+export function perbaruiStatusPembayaran(
+  status: string,
+): string {
+  return status;
+}
+
+export function simpanPesanan<T>(pesanan: T): T {
+  return pesanan;
+}
+
+export function ubahStatusSesi<T>(jadwal: T): T {
+  return jadwal;
+}
+
+export function lepasSesi<T>(jadwal: T): T {
+  return jadwal;
+}
+
+export function periksaBatasWaktuPembayaran(
+  kedaluwarsaPada: Date | string,
+  now: Date = new Date(),
+): number {
+  const deadline = new Date(kedaluwarsaPada).getTime();
+  return Math.max(0, Math.ceil((deadline - now.getTime()) / 1000));
+}
+
+export function tampilkanProfilLapangan<T>(profil: T): T {
+  return profil;
+}
+
+export function tampilkanFasilitasLapangan<T>(fasilitas: T): T {
+  return fasilitas;
+}
+
+export function arahkanKeWhatsApp<T>(tautan: T): T {
+  return tautan;
+}
+
+export function pilihTanggal<T>(jadwal: T): T {
+  return jadwal;
+}
+
+export function pilihSesi<T>(sesi: T): T {
+  return sesi;
+}
+
+export function tandaiSesiDipilih<T>(sesi: T): T {
+  return sesi;
+}
+
+export function tampilkanRingkasanSlot<T>(slot: T): T {
+  return slot;
+}
+
+export function pesanSekarang<T>(slot: T): T {
+  return slot;
+}
+
+export function tampilkanFormDataPemesan<T>(data: T): T {
+  return data;
+}
+
+export function tampilkanQRIS<T>(qris: T): T {
+  return qris;
+}
+
+export function tampilkanPembayaranBerhasil<T>(pembayaran: T): T {
+  return pembayaran;
+}
+
+export function tampilkanPemberitahuanSesiTerisi<T>(pesan: T): T {
+  return pesan;
+}
+
+export function tampilkanPesanDataTidakValid<T>(pesan: T): T {
+  return pesan;
+}
+
+export function tampilkanPemberitahuanWaktuHabis<T>(pesan: T): T {
+  return pesan;
+}
+
+export function tutupRingkasanSlot<T>(slot: T): T {
+  return slot;
+}
+
+export function batalkanPilihanSesi<T>(slot: T): T {
+  return slot;
+}
+
+export function tampilkanKonfirmasiPembatalan<T>(pembatalan: T): T {
+  return pembatalan;
+}
+
+export function konfirmasiPembatalan<T>(pembatalan: T): T {
+  return pembatalan;
+}
+
+export function unduhBuktiPemesanan<T>(bukti: T): T {
+  return bukti;
+}
+
+export function siapkanBuktiPemesanan<T>(bukti: T): T {
+  return bukti;
+}
+
+export function kirimBerkasBukti<T>(bukti: T): T {
+  return bukti;
+}
+
+export function tampilkanNotifikasiUnduhBerhasil<T>(pesan: T): T {
+  return pesan;
+}
+
+export function pilihOke<T>(nilai: T): T {
+  return nilai;
+}
+
 interface LockedPaymentRow {
   id_pembayaran: number;
   id_jadwal: number;
@@ -448,11 +643,7 @@ publicRouter.post('/pembayaran', async (req, res) => {
     !id_jadwal ||
     typeof tanggal_main !== 'string' ||
     !isValidDateStr(tanggal_main) ||
-    typeof nama_pemesan !== 'string' ||
-    !nama_pemesan.trim() ||
-    nama_pemesan.trim().length < 2 ||
-    typeof no_whatsapp !== 'string' ||
-    !isValidIndonesianWhatsapp(no_whatsapp)
+    !validasiDataPemesan(nama_pemesan, no_whatsapp)
   ) {
     res.status(400).json({ error: 'Data pemesan dan slot jadwal wajib diisi dengan benar.' });
     return;
@@ -499,29 +690,22 @@ publicRouter.post('/pembayaran', async (req, res) => {
       return;
     }
 
-    if (jadwal.status === 'terisi_member') {
-      await client.query('ROLLBACK');
-      res.status(409).json({ error: 'Jadwal ini digunakan member tetap.' });
-      return;
-    }
-
     const existingBooking = await client.query(
       `SELECT id_pemesanan FROM pesanan WHERE id_jadwal = $1 AND tanggal_main = $2 AND status_pesanan = 'aktif'`,
       [id_jadwal, tanggal_main],
     );
-    if (existingBooking.rows.length > 0) {
-      await client.query('ROLLBACK');
-      res.status(409).json({ error: 'Slot sudah terisi oleh pemesan lain.' });
-      return;
-    }
-
     const existingHold = await client.query(
       `SELECT id_pembayaran FROM pembayaran WHERE id_jadwal = $1 AND tanggal_main = $2 AND status = 'pending'`,
       [id_jadwal, tanggal_main],
     );
-    if (existingHold.rows.length > 0) {
+    const ketersediaanError = periksaKetersediaanSesi({
+      jadwalStatus: jadwal.status,
+      adaPesananAktif: existingBooking.rows.length > 0,
+      adaTahananPembayaran: existingHold.rows.length > 0,
+    });
+    if (ketersediaanError) {
       await client.query('ROLLBACK');
-      res.status(409).json({ error: 'Slot sedang dalam proses pembayaran oleh pengunjung lain.' });
+      res.status(409).json({ error: ketersediaanError });
       return;
     }
 

@@ -1,5 +1,6 @@
 import React from 'react';
 import { CourtLinePattern } from '../../components/common/CourtLinePattern';
+import { ambilTautan, hubungiAdministrator } from '../../services/publicApi';
 import type { KontakWhatsapp, LayananItem, ProfilLapangan } from '../../types/public';
 
 interface BerandaPageProps {
@@ -150,9 +151,13 @@ export const BerandaPage: React.FC<BerandaPageProps> = ({
           Temukan waktu bermain Anda.
         </h2>
         <a
-          href={kontak.tautan_whatsapp || 'https://wa.me/62895800790200'}
+          href={ambilTautan(kontak)}
           target="_blank"
           rel="noopener noreferrer"
+          onClick={(event) => {
+            event.preventDefault();
+            hubungiAdministrator(kontak);
+          }}
           className="bg-[var(--color-lime)] hover:brightness-95 transition-all text-[var(--color-deep)] font-semibold text-[14px] leading-[20px] min-h-[48px] px-[24px] rounded-full inline-flex items-center justify-center w-full md:w-[264px] shrink-0 no-underline"
         >
           Hubungi via WhatsApp

@@ -3,9 +3,9 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { AdminToast, type AdminToastState } from '../../components/admin/AdminToast';
 import { CalendarPickerModal } from '../../components/public/CalendarPickerModal';
 import {
-  cancelAdminVisitBooking,
-  fetchAdminJadwal,
-  saveAdminJadwalSlot,
+  batalkanPesanan,
+  lihatJadwalPenyewaan,
+  simpanSlot,
 } from '../../services/adminApi';
 import type { AdminJadwalResponse, AdminJadwalSlot } from '../../types/admin';
 import type { HariKey } from '../../types/public';
@@ -76,7 +76,7 @@ export const AdminJadwalPage: React.FC = () => {
     setIsLoading(true);
     setErrorMessage('');
     try {
-      const response = await fetchAdminJadwal(targetWeekStart);
+      const response = await lihatJadwalPenyewaan(targetWeekStart);
       setData(response);
     } catch (error) {
       setErrorMessage(
@@ -129,7 +129,7 @@ export const AdminJadwalPage: React.FC = () => {
 
     setIsSavingSlot(true);
     try {
-      await saveAdminJadwalSlot(selectedSlot.id_jadwal, {
+      await simpanSlot(selectedSlot.id_jadwal, {
         status: 'terisi_member',
         id_member: Number(selectedMemberId),
         catatan: slotNote.trim() || null,
@@ -158,7 +158,7 @@ export const AdminJadwalPage: React.FC = () => {
     setDrawerError('');
     setIsSavingSlot(true);
     try {
-      await saveAdminJadwalSlot(selectedSlot.id_jadwal, {
+      await simpanSlot(selectedSlot.id_jadwal, {
         status: 'kosong',
         id_member: null,
         catatan: null,
@@ -188,7 +188,7 @@ export const AdminJadwalPage: React.FC = () => {
 
     setIsCancelling(true);
     try {
-      await cancelAdminVisitBooking(
+      await batalkanPesanan(
         selectedSlot.pemesanan.id_pemesanan,
         cancelReason.trim(),
       );
@@ -244,6 +244,10 @@ export const AdminJadwalPage: React.FC = () => {
         >
           <ChevronRight className="h-4 w-4" />
         </button>
+
+        <p className="ml-auto m-0 hidden text-[12px] font-semibold leading-[20px] tracking-[0.08em] text-[var(--color-ink)] lg:block">
+          LAPANGAN 1 · LAPANGAN 2 · LAPANGAN 3
+        </p>
       </div>
 
       {errorMessage && (

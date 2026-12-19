@@ -4,7 +4,10 @@ import { QRCodeSVG } from 'qrcode.react';
 import { Clock } from 'lucide-react';
 import { BookingStepper } from '../../components/common/BookingStepper';
 import { SlotSummaryCard } from '../../components/public/SlotSummaryCard';
-import { cancelQrisPayment, fetchPaymentStatus } from '../../services/publicApi';
+import {
+  batalkanPemesanan,
+  perbaruiStatusPembayaran,
+} from '../../services/publicApi';
 import type {
   PembayaranQris,
   PemesananSuccess,
@@ -17,6 +20,24 @@ interface PembayaranQrisPageProps {
   payment: PembayaranQris | null;
   onPaymentSuccess: (booking: PemesananSuccess) => void;
   onPaymentCleared: () => void;
+}
+
+export function tampilkanKonfirmasiPembatalan(
+  open: boolean,
+): boolean {
+  return open;
+}
+
+export function konfirmasiPembatalan(
+  orderId: string,
+): Promise<void> {
+  return batalkanPemesanan(orderId);
+}
+
+export function tampilkanPemberitahuanWaktuHabis(
+  message = 'Waktu pembayaran telah habis.',
+): string {
+  return message;
 }
 
 const PAYMENT_STEPS = [
@@ -76,7 +97,7 @@ export const PembayaranQrisPage: React.FC<PembayaranQrisPageProps> = ({
   const checkStatusFromBackend = useCallback(async () => {
     if (!payment || hasCompletedRef.current) return;
     try {
-      const result = await fetchPaymentStatus(payment.order_id);
+      const result = await perbaruiStatusPembayaran(payment.order_id);
       if (hasCompletedRef.current) return;
 
       if (result.status === 'paid' && result.pemesanan) {
@@ -157,7 +178,7 @@ export const PembayaranQrisPage: React.FC<PembayaranQrisPageProps> = ({
     setCancelling(true);
     setCancelError('');
     try {
-      await cancelQrisPayment(payment.order_id);
+      await batalkanPemesanan(payment.order_id);
       setCancelModalOpen(false);
       onPaymentCleared();
       navigate('/jadwal');

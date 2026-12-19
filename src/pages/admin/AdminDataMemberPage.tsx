@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { AdminToast, type AdminToastState } from '../../components/admin/AdminToast';
 import {
-  createAdminMember,
-  fetchAdminMembers,
-  toggleAdminMemberStatus,
+  aktifkanMember,
+  cariDataMember,
+  lihatSemuaMember,
+  nonaktifkanMember,
+  simpanDataMember,
   updateAdminMember,
 } from '../../services/adminApi';
 import type { AdminMemberItem, AdminMemberListResponse } from '../../types/admin';
@@ -48,6 +51,7 @@ function todayIso(): string {
 export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
   onNotificationsUpdated,
 }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [data, setData] = useState<AdminMemberListResponse | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
@@ -76,6 +80,12 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
+    if (!searchParams.has('mode')) {
+      setFormMode(null);
+    }
+  }, [searchParams]);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => {
       setDebouncedQuery(searchInput);
       setCurrentPage(1);
@@ -87,7 +97,9 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
     setIsLoading(true);
     setErrorMessage('');
     try {
-      const response = await fetchAdminMembers(query);
+      const response = query
+        ? await cariDataMember(query)
+        : await lihatSemuaMember();
       setData(response);
     } catch (error) {
       setErrorMessage(
@@ -138,6 +150,7 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
     });
     setFormError('');
     setFormMode('create');
+    setSearchParams({ mode: 'tambah' });
   };
 
   const openEditForm = (member: AdminMemberItem) => {
@@ -167,6 +180,12 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
     setFormError('');
     setFormMode(member);
     setOpenMenuId(null);
+    setSearchParams({ mode: 'ubah' });
+  };
+
+  const closeForm = () => {
+    setFormMode(null);
+    setSearchParams({});
   };
 
   const addScheduleRow = () => {
@@ -248,14 +267,14 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
       };
 
       if (formMode === 'create') {
-        await createAdminMember(payload);
+        await simpanDataMember(payload);
         setToast({ type: 'success', message: 'Member baru berhasil ditambahkan.' });
       } else if (formMode) {
         await updateAdminMember(formMode.id_member, payload);
         setToast({ type: 'success', message: 'Data member berhasil diperbarui.' });
       }
 
-      setFormMode(null);
+      closeForm();
       await loadMembers(debouncedQuery);
       await onNotificationsUpdated?.();
     } catch (error) {
@@ -272,7 +291,9 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
     setIsTogglingStatus(true);
     const nextStatus = statusTarget.status === 'aktif' ? 'nonaktif' : 'aktif';
     try {
-      await toggleAdminMemberStatus(statusTarget.id_member, nextStatus);
+      await (nextStatus === 'aktif'
+        ? aktifkanMember(statusTarget.id_member)
+        : nonaktifkanMember(statusTarget.id_member));
       setToast({
         type: 'success',
         message:
@@ -307,76 +328,90 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
       <div className="mx-auto max-w-[1136px]">
         <AdminToast toast={toast} onClose={() => setToast(null)} />
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#14231c] md:text-[28px]">
-              {formMode === 'create' ? 'Tambah Member' : 'Ubah Data Member'}
-            </h1>
-            <p className="mt-1 text-[14px] text-[#566359]">
-              Lengkapi informasi keanggotaan dan jadwal penyewaan rutin lapangan.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setFormMode(null)}
-            className="inline-flex h-[42px] items-center rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[13px] font-medium text-[#14231c] hover:bg-[#f4f5f1]"
-          >
-            Kembali ke Daftar
-          </button>
+        <div className="mb-[24px]">
+          <h1 className="m-0 text-[28px] font-semibold leading-[36px] tracking-[-0.02em] text-[#14231c]">
+            {formMode === 'create' ? 'Tambah Member' : 'Ubah Member'}
+          </h1>
         </div>
 
         <form
           onSubmit={(e) => void handleSubmitForm(e)}
-          className="mt-6 rounded-[12px] border border-[#dde1d8] bg-white p-6 md:p-8"
+          className="rounded-[12px] border border-[#dde1d8] bg-white p-[24px]"
+          data-node-id="365:12653"
+          data-name="Form tambah member"
         >
-          <h2 className="text-[16px] font-semibold text-[#14231c]">Formulir member</h2>
+          <h2
+            className="m-0 text-[18px] font-semibold leading-[26px] text-[#1c2b24]"
+            data-node-id="365:12654"
+          >
+            Informasi member
+          </h2>
+          <p
+            className="m-0 mt-[8px] text-[12px] leading-[16px] text-[#566359]"
+            data-node-id="365:12655"
+          >
+            * = wajib
+          </p>
 
           {formError && (
             <div
               role="alert"
-              className="mt-4 rounded-[10px] border border-[#f5c2c0] bg-[#fdecea] px-4 py-3 text-[13px] text-[#b42318]"
+              className="mt-[16px] rounded-[10px] border border-[#f5c2c0] bg-[#fdecea] px-4 py-3 text-[13px] text-[#b42318]"
             >
               {formError}
             </div>
           )}
 
-          <div className="mt-5 grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div
+            className="mt-[16px] grid grid-cols-1 gap-x-[24px] gap-y-[16px] md:grid-cols-2"
+            data-node-id="365:12656"
+          >
             <div>
-              <label className="block text-[14px] font-medium text-[#14231c]">
-                Nama Member
+              <label className="block text-[14px] font-semibold leading-[20px] text-[#1c2b24]">
+                Nama Member*
               </label>
               <input
                 type="text"
                 value={form.nama_member}
                 onChange={(e) => setForm((p) => ({ ...p, nama_member: e.target.value }))}
-                placeholder="Contoh: Klub Tenis Nusantara"
-                className="mt-1.5 h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] text-[#14231c] placeholder:text-[#868e87] focus:border-[#1f4d36] focus:outline-none"
+                placeholder="Masukkan nama member"
+                className="mt-[8px] h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-[16px] text-[16px] leading-[24px] text-[#1c2b24] placeholder:text-[#566359] focus:border-[#1f4d36] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-[14px] font-medium text-[#14231c]">
-                Jenis Member
+              <label className="block text-[14px] font-semibold leading-[20px] text-[#1c2b24]">
+                Jenis Member*
               </label>
-              <select
-                value={form.jenis_member}
-                onChange={(e) =>
-                  setForm((p) => ({
-                    ...p,
-                    jenis_member: e.target.value as MemberFormState['jenis_member'],
-                  }))
-                }
-                className="mt-1.5 h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none"
-              >
-                <option value="klub">Klub</option>
-                <option value="perorangan">Perorangan</option>
-                <option value="instansi">Instansi</option>
-              </select>
+              <div className="relative mt-[8px]">
+                <select
+                  value={form.jenis_member}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...p,
+                      jenis_member: e.target.value as MemberFormState['jenis_member'],
+                    }))
+                  }
+                  className="h-[48px] w-full appearance-none rounded-[10px] border border-[#dde1d8] bg-white px-[16px] pr-[48px] text-[16px] leading-[24px] text-[#1c2b24] focus:border-[#1f4d36] focus:outline-none"
+                >
+                  <option value="klub">Klub</option>
+                  <option value="perorangan">Perorangan</option>
+                  <option value="instansi">Instansi</option>
+                </select>
+                <img
+                  src="/assets/icon-chevron-figma.svg"
+                  alt=""
+                  className="pointer-events-none absolute right-[16px] top-[12px] h-[24px] w-[24px]"
+                />
+              </div>
+              <p className="mt-[8px] text-[12px] leading-[16px] text-[#566359]">
+                Klub, Perorangan, atau Instansi.
+              </p>
             </div>
 
             <div>
-              <label className="block text-[14px] font-medium text-[#14231c]">
-                Nama Penanggung Jawab
+              <label className="block text-[14px] font-semibold leading-[20px] text-[#1c2b24]">
+                Nama Penanggung Jawab*
               </label>
               <input
                 type="text"
@@ -384,41 +419,51 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
                 onChange={(e) =>
                   setForm((p) => ({ ...p, nama_penanggung_jawab: e.target.value }))
                 }
-                placeholder="Nama lengkap penanggung jawab"
-                className="mt-1.5 h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] text-[#14231c] placeholder:text-[#868e87] focus:border-[#1f4d36] focus:outline-none"
+                placeholder="Masukkan nama penanggung jawab"
+                className="mt-[8px] h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-[16px] text-[16px] leading-[24px] text-[#1c2b24] placeholder:text-[#566359] focus:border-[#1f4d36] focus:outline-none"
               />
             </div>
 
             <div>
-              <label className="block text-[14px] font-medium text-[#14231c]">
-                Nomor Kontak (WhatsApp)
+              <label className="block text-[14px] font-semibold leading-[20px] text-[#1c2b24]">
+                Nomor Kontak (WhatsApp)*
               </label>
               <input
                 type="text"
                 value={form.kontak}
                 onChange={(e) => setForm((p) => ({ ...p, kontak: e.target.value }))}
-                placeholder="08xxxxxxxxxx"
-                className="mt-1.5 h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] text-[#14231c] placeholder:text-[#868e87] focus:border-[#1f4d36] focus:outline-none"
+                placeholder="Contoh: 081234567890"
+                className="mt-[8px] h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-[16px] text-[16px] leading-[24px] text-[#1c2b24] placeholder:text-[#566359] focus:border-[#1f4d36] focus:outline-none"
               />
+              <p className="mt-[8px] text-[12px] leading-[16px] text-[#566359]">
+                Gunakan nomor WhatsApp yang aktif.
+              </p>
             </div>
 
             <div>
-              <label className="block text-[14px] font-medium text-[#14231c]">
-                Tanggal Bergabung
+              <label className="block text-[14px] font-semibold leading-[20px] text-[#1c2b24]">
+                Tanggal Bergabung*
               </label>
-              <input
-                type="date"
-                value={form.tanggal_bergabung}
-                onChange={(e) =>
-                  setForm((p) => ({ ...p, tanggal_bergabung: e.target.value }))
-                }
-                className="mt-1.5 h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none"
-              />
+              <div className="relative mt-[8px]">
+                <input
+                  type="date"
+                  value={form.tanggal_bergabung}
+                  onChange={(e) =>
+                    setForm((p) => ({ ...p, tanggal_bergabung: e.target.value }))
+                  }
+                  className="h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-[16px] pr-[48px] text-[16px] leading-[24px] text-[#1c2b24] focus:border-[#1f4d36] focus:outline-none"
+                />
+                <img
+                  src="/assets/icon-calendar-figma.svg"
+                  alt=""
+                  className="pointer-events-none absolute right-[16px] top-[12px] h-[24px] w-[24px]"
+                />
+              </div>
             </div>
 
             <div>
-              <label className="block text-[14px] font-medium text-[#14231c]">
-                Iuran Bulanan (Rp)
+              <label className="block text-[14px] font-semibold leading-[20px] text-[#1c2b24]">
+                Iuran Bulanan
               </label>
               <input
                 type="number"
@@ -426,34 +471,25 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
                 step={1000}
                 value={form.iuran_bulanan}
                 onChange={(e) => setForm((p) => ({ ...p, iuran_bulanan: e.target.value }))}
-                placeholder="Contoh: 1500000"
-                className="mt-1.5 h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[14px] text-[#14231c] placeholder:text-[#868e87] focus:border-[#1f4d36] focus:outline-none"
+                placeholder="Contoh: Rp300.000"
+                className="mt-[8px] h-[48px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-[16px] text-[16px] leading-[24px] text-[#1c2b24] placeholder:text-[#566359] focus:border-[#1f4d36] focus:outline-none"
               />
+              <p className="mt-[8px] text-[12px] leading-[16px] text-[#566359]">
+                Iuran per bulan dalam rupiah (opsional).
+              </p>
             </div>
           </div>
 
-          {/* Jadwal Penyewaan */}
-          <div className="mt-8 border-t border-[#dde1d8] pt-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h3 className="text-[15px] font-semibold text-[#14231c]">
-                  Jadwal Penyewaan
-                </h3>
-                <p className="mt-0.5 text-[13px] text-[#566359]">
-                  Tambahkan jadwal slot rutin mingguan untuk member ini.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={addScheduleRow}
-                className="inline-flex h-[40px] items-center gap-1.5 rounded-[10px] border border-[#dde1d8] bg-[#f4f5f1] px-4 text-[13px] font-semibold text-[#14231c] hover:bg-[#e9ece4]"
-              >
-                <Plus className="h-4 w-4" />
-                Tambah Jadwal
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-3">
+          <div
+            className="mt-[16px] flex flex-col gap-[16px]"
+            data-node-id="667:4553"
+            data-name="Bagian jadwal dan tindakan"
+          >
+            <div
+              className="flex flex-col gap-[16px]"
+              data-node-id="667:4554"
+              data-name="Daftar jadwal"
+            >
               {form.jadwalRows.length === 0 && (
                 <p className="rounded-[10px] border border-dashed border-[#dde1d8] px-4 py-4 text-[13px] text-[#566359]">
                   Belum ada jadwal penyewaan dipilih. Klik &ldquo;Tambah Jadwal&rdquo; jika ingin menambahkan slot rutin.
@@ -469,98 +505,143 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
                 return (
                   <div
                     key={row.key}
-                    className="grid grid-cols-1 gap-3 rounded-[10px] border border-[#dde1d8] bg-[#fafaf8] p-3 md:grid-cols-[1fr_1.4fr_auto] md:items-center"
+                    className="grid grid-cols-1 gap-x-[24px] gap-y-[16px] md:grid-cols-2"
                   >
-                    <select
-                      aria-label="Lapangan"
-                      value={row.id_lapangan}
-                      onChange={(e) => {
-                        const nextLap = Number(e.target.value);
-                        setForm((prev) => ({
-                          ...prev,
-                          jadwalRows: prev.jadwalRows.map((item) =>
-                            item.key === row.key
-                              ? { ...item, id_lapangan: nextLap, id_jadwal: '' }
-                              : item,
-                          ),
-                        }));
-                      }}
-                      className="h-[44px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-3.5 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none"
-                    >
-                      {(data?.lapangan ?? []).map((lap) => (
-                        <option key={lap.id_lapangan} value={lap.id_lapangan}>
-                          {lap.nama_lapangan}
-                        </option>
-                      ))}
-                    </select>
+                    <div>
+                      <label className="block text-[14px] font-semibold leading-[20px] text-[#1c2b24]">
+                        Lapangan*
+                      </label>
+                      <div className="relative mt-[8px]">
+                        <select
+                          aria-label="Lapangan"
+                          value={row.id_lapangan}
+                          onChange={(e) => {
+                            const nextLap = Number(e.target.value);
+                            setForm((prev) => ({
+                              ...prev,
+                              jadwalRows: prev.jadwalRows.map((item) =>
+                                item.key === row.key
+                                  ? { ...item, id_lapangan: nextLap, id_jadwal: '' }
+                                  : item,
+                              ),
+                            }));
+                          }}
+                          className="h-[48px] w-full appearance-none rounded-[10px] border border-[#dde1d8] bg-white px-[16px] pr-[48px] text-[16px] leading-[24px] text-[#566359] focus:border-[#1f4d36] focus:outline-none"
+                        >
+                          <option value="">Pilih lapangan</option>
+                          {(data?.lapangan ?? []).map((lap) => (
+                            <option key={lap.id_lapangan} value={lap.id_lapangan}>
+                              {lap.nama_lapangan}
+                            </option>
+                          ))}
+                        </select>
+                        <img
+                          src="/assets/icon-chevron-figma.svg"
+                          alt=""
+                          className="pointer-events-none absolute right-[16px] top-[12px] h-[24px] w-[24px]"
+                        />
+                      </div>
+                    </div>
 
-                    <select
-                      aria-label="Jadwal"
-                      value={row.id_jadwal}
-                      onChange={(e) => {
-                        const nextId = e.target.value ? Number(e.target.value) : '';
-                        setForm((prev) => ({
-                          ...prev,
-                          jadwalRows: prev.jadwalRows.map((item) =>
-                            item.key === row.key
-                              ? { ...item, id_jadwal: nextId }
-                              : item,
-                          ),
-                        }));
-                      }}
-                      className="h-[44px] w-full rounded-[10px] border border-[#dde1d8] bg-white px-3.5 text-[14px] text-[#14231c] focus:border-[#1f4d36] focus:outline-none"
-                    >
-                      <option value="">Pilih hari &amp; sesi</option>
-                      {courtOptions.map((opt) => {
-                        const usedByAnotherMember =
-                          opt.status === 'terisi_member' &&
-                          opt.id_member !== null &&
-                          opt.id_member !== editingId;
-                        const disabled =
-                          usedByAnotherMember || chosenElsewhere.has(opt.id_jadwal);
-                        return (
-                          <option
-                            key={opt.id_jadwal}
-                            value={opt.id_jadwal}
-                            disabled={disabled}
-                          >
-                            {opt.hari} • {opt.nama_sesi}
-                            {usedByAnotherMember ? ' (Sudah terisi member)' : ''}
-                          </option>
-                        );
-                      })}
-                    </select>
-
-                    <button
-                      type="button"
-                      onClick={() => removeScheduleRow(row.key)}
-                      className="inline-flex h-[44px] items-center justify-center gap-1.5 rounded-[10px] border border-[#f5c2c0] bg-white px-3.5 text-[13px] font-medium text-[#b42318] hover:bg-[#fdecea]"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                      <span>Hapus jadwal</span>
-                    </button>
+                    <div>
+                      <label className="block text-[14px] font-semibold leading-[20px] text-[#1c2b24]">
+                        Jadwal Penyewaan (slot kosong)*
+                      </label>
+                      <div className="relative mt-[8px]">
+                        <select
+                          aria-label="Jadwal"
+                          value={row.id_jadwal}
+                          onChange={(e) => {
+                            const nextId = e.target.value ? Number(e.target.value) : '';
+                            setForm((prev) => ({
+                              ...prev,
+                              jadwalRows: prev.jadwalRows.map((item) =>
+                                item.key === row.key
+                                  ? { ...item, id_jadwal: nextId }
+                                  : item,
+                              ),
+                            }));
+                          }}
+                          className="h-[48px] w-full appearance-none rounded-[10px] border border-[#dde1d8] bg-white px-[16px] pr-[48px] text-[16px] leading-[24px] text-[#566359] focus:border-[#1f4d36] focus:outline-none"
+                        >
+                          <option value="">Pilih jadwal kosong</option>
+                          {courtOptions.map((opt) => {
+                            const usedByAnotherMember =
+                              opt.status === 'terisi_member' &&
+                              opt.id_member !== null &&
+                              opt.id_member !== editingId;
+                            const disabled =
+                              usedByAnotherMember || chosenElsewhere.has(opt.id_jadwal);
+                            return (
+                              <option
+                                key={opt.id_jadwal}
+                                value={opt.id_jadwal}
+                                disabled={disabled}
+                              >
+                                {opt.hari} • {opt.nama_sesi}
+                                {usedByAnotherMember ? ' (Sudah terisi member)' : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
+                        <img
+                          src="/assets/icon-chevron-figma.svg"
+                          alt=""
+                          className="pointer-events-none absolute right-[16px] top-[12px] h-[24px] w-[24px]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => window.location.assign('/admin/jadwal')}
+                        className="mt-[8px] text-[12px] leading-[16px] font-normal text-[#1e4e37] underline"
+                      >
+                        Lihat jadwal di Jadwal Penyewaan →
+                      </button>
+                      {form.jadwalRows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeScheduleRow(row.key)}
+                          className="mt-[8px] ml-[12px] text-[12px] leading-[16px] font-medium text-[#b42318] underline"
+                        >
+                          Hapus jadwal
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
             </div>
-          </div>
 
-          <div className="mt-8 flex flex-col-reverse gap-3 border-t border-[#dde1d8] pt-5 sm:flex-row sm:justify-end">
             <button
               type="button"
-              onClick={() => setFormMode(null)}
-              disabled={isSubmitting}
-              className="inline-flex h-[46px] items-center justify-center rounded-[10px] border border-[#dde1d8] bg-white px-5 text-[14px] font-medium text-[#14231c] hover:bg-[#f4f5f1]"
+              onClick={addScheduleRow}
+              className="inline-flex h-[48px] items-center justify-center self-start rounded-[10px] border-[1.5px] border-[#1f4d36] bg-white px-[16px] text-[14px] font-semibold leading-[20px] text-[#1f4d36] hover:bg-[#f4f5f1]"
+              data-node-id="667:4605"
             >
-              Batal
+              + Tambah jadwal
             </button>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className="inline-flex h-[46px] items-center justify-center rounded-[10px] bg-[#1f4d36] px-6 text-[14px] font-semibold text-white hover:bg-[#173c2a] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isSubmitting ? 'Menyimpan...' : 'Simpan'}
-            </button>
+
+            <div className="h-px w-full bg-[#dde1d8]" />
+
+            <div className="flex items-start gap-[16px]">
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="inline-flex h-[48px] w-[112px] items-center justify-center rounded-[10px] bg-[#e7e4db] px-[16px] text-[14px] font-semibold leading-[20px] text-[#4a5249] hover:bg-[#ddd9ce] disabled:cursor-not-allowed disabled:opacity-60"
+                data-node-id="365:12670"
+              >
+                {isSubmitting ? 'Menyimpan...' : 'Simpan'}
+              </button>
+              <button
+                type="button"
+                onClick={closeForm}
+                disabled={isSubmitting}
+                className="inline-flex h-[48px] w-[104px] items-center justify-center rounded-[10px] border-[1.5px] border-[#1f4d36] bg-white px-[16px] text-[14px] font-semibold leading-[20px] text-[#1f4d36] hover:bg-[#f4f5f1]"
+                data-node-id="365:12671"
+              >
+                Batal
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -572,17 +653,17 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
       <AdminToast toast={toast} onClose={() => setToast(null)} />
 
       <div>
-        <h1 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#14231c] md:text-[28px]">
+        <h1 className="m-0 text-[28px] font-semibold leading-[36px] text-[#1c2b24]">
           Data Member
         </h1>
-        <p className="mt-1 text-[14px] text-[#566359]">
+        <p className="mb-0 mt-0 text-[14px] leading-[20px] text-[#566359]">
           Kelola informasi dan status keanggotaan member.
         </p>
       </div>
 
       {/* Toolbar */}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative w-full sm:max-w-[380px]">
+        <div className="relative w-full sm:max-w-[440px]">
           <img
             src="/assets/icon-search.svg"
             alt=""
@@ -614,7 +695,7 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
       )}
 
       {/* Table Card */}
-      <div className="mt-5 overflow-hidden rounded-[12px] border border-[#dde1d8] bg-white">
+      <div className="mt-[16px] min-h-[640px] overflow-hidden rounded-[12px] border border-[#dde1d8] bg-white">
         {isLoading ? (
           <div className="space-y-3 p-6">
             {[1, 2, 3, 4].map((row) => (
@@ -622,21 +703,41 @@ export const AdminDataMemberPage: React.FC<AdminDataMemberPageProps> = ({
             ))}
           </div>
         ) : paginatedMembers.length === 0 ? (
-          <div className="px-6 py-12 text-center">
-            <p className="text-[14px] text-[#566359]">
-              {searchInput.trim()
-                ? `Tidak ada member yang cocok dengan "${searchInput.trim()}".`
-                : 'Belum ada data member terdaftar.'}
-            </p>
-            {searchInput.trim() && (
-              <button
-                type="button"
-                onClick={() => setSearchInput('')}
-                className="mt-4 inline-flex h-[40px] items-center rounded-[10px] border border-[#dde1d8] bg-white px-4 text-[13px] font-medium text-[#14231c] hover:bg-[#f4f5f1]"
-              >
-                Tampilkan semua member
-              </button>
-            )}
+          <div className="flex min-h-[638px] items-center justify-center px-6 py-12">
+            <div className="flex w-full max-w-[688px] flex-col items-center rounded-[12px] border border-[#dde1d8] bg-white p-[32px] text-center">
+              <img
+                src="/assets/icon-inbox-figma.svg"
+                alt=""
+                className="h-[24px] w-[24px]"
+              />
+              <p className="mb-0 mt-[16px] text-[18px] font-semibold leading-[26px] text-[#1c2b24]">
+                {searchInput.trim()
+                  ? 'Member tidak ditemukan.'
+                  : 'Belum ada data member.'}
+              </p>
+              <p className="mb-0 mt-[16px] text-[16px] leading-[24px] text-[#566359]">
+                {searchInput.trim()
+                  ? 'Coba kata kunci atau nama member lainnya.'
+                  : 'Tambahkan member untuk mulai mengelola keanggotaan.'}
+              </p>
+              {searchInput.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput('')}
+                  className="mt-[16px] inline-flex h-[48px] w-[240px] items-center justify-center rounded-[10px] border-[1.5px] border-[#1f4d36] bg-white px-[16px] text-[14px] font-semibold text-[#1f4d36] hover:bg-[#f4f5f1]"
+                >
+                  Tampilkan semua member
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={openCreateForm}
+                  className="mt-[16px] inline-flex h-[48px] items-center justify-center rounded-[10px] border-[1.5px] border-[#1f4d36] bg-white px-[16px] text-[14px] font-semibold text-[#1f4d36] hover:bg-[#f4f5f1]"
+                >
+                  Tambah member
+                </button>
+              )}
+            </div>
           </div>
         ) : (
           <>

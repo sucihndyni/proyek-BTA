@@ -169,6 +169,51 @@ function downloadBlob(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+export async function unduhBuktiPemesanan(
+  booking: PemesananSuccess,
+): Promise<void> {
+  const detailRows: ReceiptRow[] = [
+    { label: 'Nama Pemesan', value: booking.nama_pemesan },
+    { label: 'Nomor WhatsApp', value: booking.no_whatsapp },
+    { label: 'Lapangan', value: booking.nama_lapangan },
+    { label: 'Tanggal Main', value: formatFullDateId(booking.tanggal_main) },
+    { label: 'Sesi', value: booking.nama_sesi },
+    { label: 'Nominal', value: formatRupiah(booking.nominal) },
+  ];
+  const receipt = createReceiptSvg(booking, detailRows);
+  const canvas = await renderReceiptCanvas(receipt);
+  const filePart =
+    booking.nama_pemesan
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'pemesan';
+  const filename = `bukti-pemesanan-bta-${filePart}-${booking.kode_pemesanan}.png`;
+  const blob = await canvasToPngBlob(canvas);
+  downloadBlob(blob, filename);
+}
+
+export function siapkanBuktiPemesanan(
+  booking: PemesananSuccess,
+): PemesananSuccess {
+  return booking;
+}
+
+export function kirimBerkasBukti(
+  booking: PemesananSuccess,
+): PemesananSuccess {
+  return booking;
+}
+
+export function tampilkanNotifikasiUnduhBerhasil(
+  message = 'Bukti pemesanan berhasil diunduh.',
+): string {
+  return message;
+}
+
+export function pilihOke(): void {
+  return;
+}
+
 export const PembayaranBerhasilPage: React.FC<PembayaranBerhasilPageProps> = ({
   booking,
   onFinish,
@@ -189,15 +234,7 @@ export const PembayaranBerhasilPage: React.FC<PembayaranBerhasilPageProps> = ({
     setDownloadToast(null);
 
     try {
-      const receipt = createReceiptSvg(booking, detailRows);
-      const canvas = await renderReceiptCanvas(receipt);
-      const filePart =
-        booking.kode_pemesanan.replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') ||
-        'transaksi';
-      downloadBlob(
-        await canvasToPngBlob(canvas),
-        `Bukti_Pembayaran_BTA_${filePart}.png`,
-      );
+      await unduhBuktiPemesanan(booking);
 
       setDownloadToast({
         type: 'success',

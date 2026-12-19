@@ -41,6 +41,13 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
   const activeNav =
     navigationItems.find((item) => location.pathname.startsWith(item.to)) ||
     navigationItems[0];
+  const memberMode = new URLSearchParams(location.search).get('mode');
+  const mobileTitle =
+    location.pathname.startsWith('/admin/member') && memberMode === 'tambah'
+      ? 'Tambah Member'
+      : location.pathname.startsWith('/admin/member') && memberMode === 'ubah'
+        ? 'Ubah Member'
+        : activeNav.mobileTitle;
 
   const handleLogout = async () => {
     setLoggingOut(true);
@@ -104,9 +111,32 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
         {/* Desktop Top Bar (88px) */}
         <header className="hidden md:flex h-[88px] bg-white border-b border-[var(--color-admin-border)] px-[32px] items-center justify-between gap-[16px] sticky top-0 z-30">
           <div className="text-[14px] leading-[20px] text-[var(--color-ink)]">
-            <span>Admin</span>
-            <span className="mx-[8px]">/</span>
-            <span>{activeNav.breadcrumb}</span>
+            <Link
+              to="/admin/dashboard"
+              className="font-normal text-[var(--color-ink)] no-underline hover:text-[var(--color-navy)]"
+            >
+              Admin
+            </Link>
+            {location.pathname.startsWith('/admin/member') && (memberMode === 'tambah' || memberMode === 'ubah') ? (
+              <>
+                <span className="mx-[8px]">/</span>
+                <Link
+                  to="/admin/member"
+                  className="font-normal text-[var(--color-ink)] no-underline hover:text-[var(--color-navy)]"
+                >
+                  Data Member
+                </Link>
+                <span className="mx-[8px]">/</span>
+                <span className="font-semibold">
+                  {memberMode === 'tambah' ? 'Tambah Member' : 'Ubah Member'}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="mx-[8px]">/</span>
+                <span>{activeNav.breadcrumb}</span>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-[16px]">
@@ -138,7 +168,7 @@ export const AdminLayout: React.FC<AdminLayoutProps> = ({
           </button>
 
           <span className="text-[20px] leading-[28px] font-semibold text-[var(--color-ink)] truncate px-[8px]">
-            {activeNav.mobileTitle}
+            {mobileTitle}
           </span>
 
           <Link

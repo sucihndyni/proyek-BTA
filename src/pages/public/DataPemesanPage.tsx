@@ -2,12 +2,27 @@ import React, { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { BookingStepper } from '../../components/common/BookingStepper';
 import { SlotSummaryCard } from '../../components/public/SlotSummaryCard';
-import { createQrisPayment } from '../../services/publicApi';
+import {
+  kirimDataPemesan,
+  validasiDataPemesan,
+} from '../../services/publicApi';
 import type { PembayaranQris, SelectedBookingSlot } from '../../types/public';
 
 interface DataPemesanPageProps {
   selectedSlot: SelectedBookingSlot | null;
   onPaymentCreated: (payment: PembayaranQris) => void;
+}
+
+export function tampilkanFormDataPemesan(
+  slot: SelectedBookingSlot,
+): SelectedBookingSlot {
+  return slot;
+}
+
+export function tampilkanPesanDataTidakValid(
+  message: string,
+): string {
+  return message;
 }
 
 export const DataPemesanPage: React.FC<DataPemesanPageProps> = ({
@@ -25,19 +40,7 @@ export const DataPemesanPage: React.FC<DataPemesanPageProps> = ({
   }
 
   const validate = () => {
-    const next: { nama?: string; whatsapp?: string } = {};
-    if (!namaLengkap.trim()) {
-      next.nama = 'Nama lengkap wajib diisi.';
-    } else if (namaLengkap.trim().length < 2) {
-      next.nama = 'Nama lengkap minimal 2 karakter.';
-    }
-
-    const cleanedPhone = noWhatsapp.replace(/[\s-]/g, '');
-    if (!cleanedPhone) {
-      next.whatsapp = 'Nomor WhatsApp wajib diisi.';
-    } else if (!/^(\+62|62|0)8[0-9]{7,12}$/.test(cleanedPhone)) {
-      next.whatsapp = 'Masukkan nomor WhatsApp aktif (contoh: 081234567890).';
-    }
+    const next = validasiDataPemesan(namaLengkap, noWhatsapp);
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -48,7 +51,7 @@ export const DataPemesanPage: React.FC<DataPemesanPageProps> = ({
 
     setSubmitting(true);
     try {
-      const payment = await createQrisPayment({
+      const payment = await kirimDataPemesan({
         id_jadwal: selectedSlot.id_jadwal,
         tanggal_main: selectedSlot.tanggal_main,
         nama_pemesan: namaLengkap.trim(),
